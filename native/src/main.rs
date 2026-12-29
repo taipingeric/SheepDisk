@@ -9,11 +9,12 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
+use std::fs::File;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 #[cfg_attr(target_os = "macos", path = "list_mac.rs")]
@@ -28,12 +29,6 @@ pub struct Entry {
     pub size: u64,
     /// Set when the file may have several names, so that it is counted once.
     pub key: Option<(u64, u64)>,
-}
-
-pub enum Listing {
-    Done,
-    /// Another disk or a network share is mounted here.
-    OtherDisk,
 }
 
 /// Listing with plain system calls, for file systems without the fast one.
@@ -56,7 +51,8 @@ pub fn list_plain(dir: &Path, add: &mut dyn FnMut(Entry)) -> io::Result<()> {
     Ok(())
 }
 
-struct Job { id: u32, path: PathBuf }
+/// `parent` is the open parent folder. Opening a folder from there saves looking up the whole path.
+struct Job { id: u32, path: PathBuf, parent: Option<Arc<File>> }
 
 /// What one folder holds. A child folder always has a higher id than its parent.
 struct Folder {
@@ -136,13 +132,16 @@ impl Shared {
             let mut f = Folder { id: job.id, parent: 0, name: String::new(), denied: false, skipped: false, files: vec![], small: (0, 0) };
             let (mut bytes, mut files) = (0, 0);
             let mut found: Vec<Folder> = Vec::new();
-            let r = lister.list(&job.path, &mut |e: Entry| {
+            // `None` means that another disk or a network share is mounted here.
+            let opened = lister.open(&job.path, job.parent.as_deref()).map(|f| f.map(Arc::new));
+            let folder = opened.as_ref().ok().cloned().flatten();
+            let mut add = |e: Entry| {
                 if e.is_dir {
                     let path = job.path.join(&e.name);
                     if self.options.skip.contains(&path) { return; }
                     let id = self.next_id.fetch_add(1, Relaxed);
                     self.pending.fetch_add(1, SeqCst);
-                    local.push(Job { id, path });
+                    local.push(Job { id, path, parent: folder.clone() });
                     found.push(Folder { id, parent: job.id, name: e.name, denied: false, skipped: false, files: vec![], small: (0, 0) });
                     return;
                 }
@@ -150,10 +149,15 @@ impl Shared {
                 bytes += own;
                 files += 1;
                 if e.size < self.options.small { f.small.0 += own; f.small.1 += 1; } else { f.files.push((e.name, own)); }
-            });
+            };
+            let r = match &opened {
+                Ok(Some(dir)) => lister.list(dir, &job.path, &mut add).map(|_| true),
+                Ok(None) => Ok(false),
+                Err(e) => Err(io::Error::from(e.kind())),
+            };
             match r {
-                Ok(Listing::Done) => {}
-                Ok(Listing::OtherDisk) => f.skipped = true,
+                Ok(true) => {}
+                Ok(false) => f.skipped = true,
                 // A folder that vanished during the scan is not a permission problem.
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(_) => { f.denied = true; self.denied.fetch_add(1, Relaxed); }
@@ -271,7 +275,7 @@ fn main() {
     for path in &mut options.skip { list::prepare(path); }
     let threads = options.threads;
     let s = Shared {
-        queue: Mutex::new(vec![Job { id: 0, path: options.root.clone() }]),
+        queue: Mutex::new(vec![Job { id: 0, path: options.root.clone(), parent: None }]),
         options,
         wake: Condvar::new(),
         waiting: AtomicUsize::new(0),

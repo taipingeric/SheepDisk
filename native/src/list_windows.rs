@@ -1,11 +1,11 @@
 //! Windows keeps sizes in the folder itself, so no file has to be opened one by one.
-use crate::{Entry, Listing};
+use crate::Entry;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
@@ -16,6 +16,24 @@ extern "system" {
         max_part: *mut u32, flags: *mut u32, system: *mut u16, system_len: u32) -> i32;
 }
 
+#[repr(C)]
+struct UnicodeString { length: u16, capacity: u16, text: *const u16 }
+
+#[repr(C)]
+struct ObjectAttributes { length: u32, root: *mut c_void, name: *const UnicodeString, attributes: u32, security: *const c_void, quality: *const c_void }
+
+#[link(name = "ntdll")]
+extern "system" {
+    /// Opens a name inside an open folder, which the usual functions cannot do.
+    fn NtOpenFile(file: *mut *mut c_void, access: u32, object: *const ObjectAttributes, status: *mut [usize; 2], share: u32, options: u32) -> i32;
+}
+
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const SHARE_ALL: u32 = 0x7;
+const WAIT_DIRECTORY_BACKUP: u32 = 0x20 | 0x1 | 0x4000; // synchronous, only folders, backup semantics
+const FILE_STANDARD_INFO: i32 = 1;
+const ATTRIBUTES_IN_THE_CLOUD: u32 = 0x1000 | 0x4_0000 | 0x40_0000; // offline, recall on open, recall on access
 const FILE_LIST_DIRECTORY: u32 = 0x1;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // needed to open a folder
@@ -51,22 +69,49 @@ fn is_ntfs(root: &Path) -> bool {
     ok != 0 && std::ffi::OsStr::new("NTFS").encode_wide().chain([0]).eq(system[..5].iter().copied())
 }
 
+fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
+    let bytes = u16::try_from(name.len() * 2).ok()?;
+    let name = UnicodeString { length: bytes, capacity: bytes, text: name.as_ptr() };
+    let object = ObjectAttributes {
+        length: std::mem::size_of::<ObjectAttributes>() as u32, root: parent.as_raw_handle().cast(), name: &name,
+        attributes: 0, security: std::ptr::null(), quality: std::ptr::null(),
+    };
+    let mut handle = null_mut();
+    let mut status = [0usize; 2];
+    let r = unsafe { NtOpenFile(&mut handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &object, &mut status, SHARE_ALL, WAIT_DIRECTORY_BACKUP) };
+    (r >= 0).then(|| unsafe { File::from_raw_handle(handle.cast()) })
+}
+
+/// Asks the file itself for the space it uses.
+fn size_of_file(path: &Path) -> Option<u64> {
+    let f = OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    let mut info = [0u64; 3]; // begins with the allocated size
+    let ok = unsafe { GetFileInformationByHandleEx(f.as_raw_handle().cast(), FILE_STANDARD_INFO, info.as_mut_ptr().cast(), 24) };
+    (ok != 0).then_some(info[0])
+}
+
 pub struct Lister { ntfs: bool, buf: Vec<u64> }
 
 impl Lister {
     pub fn new(root: &Path, _devices: &[u64]) -> Self { Lister { ntfs: is_ntfs(root), buf: vec![0; BUFFER / 8] } }
 
-    pub fn list(&mut self, dir: &Path, add: &mut dyn FnMut(Entry)) -> io::Result<Listing> {
-        let file = open(dir)?;
+    pub fn open(&self, dir: &Path, parent: Option<&File>) -> io::Result<Option<File>> {
+        let nearby = parent.zip(dir.file_name()).and_then(|(p, name)| open_nearby(p, &name.encode_wide().collect::<Vec<_>>()));
+        // Mounted disks show up as links here, so they were left out already.
+        Ok(Some(match nearby { Some(f) => f, None => open(dir)? }))
+    }
+
+    pub fn list(&mut self, file: &File, path: &Path, add: &mut dyn FnMut(Entry)) -> io::Result<()> {
         let mut first = true;
         loop {
             let ok = unsafe { GetFileInformationByHandleEx(file.as_raw_handle().cast(), FILE_ID_BOTH_DIRECTORY_INFO, self.buf.as_mut_ptr().cast(), BUFFER as u32) };
             if ok == 0 {
                 let e = io::Error::last_os_error();
                 return match e.raw_os_error() {
-                    Some(ERROR_NO_MORE_FILES) => Ok(Listing::Done),
-                    Some(ERROR_FILE_NOT_FOUND) if first => Ok(Listing::Done), // an empty disk
-                    Some(ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER) if first => crate::list_plain(dir, add).map(|_| Listing::Done),
+                    Some(ERROR_NO_MORE_FILES) => Ok(()),
+                    Some(ERROR_FILE_NOT_FOUND) if first => Ok(()), // an empty disk
+                    Some(ERROR_NOT_SUPPORTED | ERROR_INVALID_PARAMETER) if first => crate::list_plain(path, add),
                     _ => Err(e),
                 };
             }
@@ -80,7 +125,8 @@ impl Lister {
                 let next = u32_at(0) as usize;
                 // Tiny files live inside the file table and use no space of their own. Whole 512-byte
                 // units hide them, and match what the JavaScript scanner counts.
-                let size = u64_at(48) & !511;
+                let mut size = u64_at(48) & !511;
+                let length = u64_at(40);
                 let attributes = u32_at(56);
                 let name_length = u32_at(60) as usize;
                 let tag = u32_at(64); // the extended attribute size, or the tag of a reparse point
@@ -91,7 +137,12 @@ impl Lister {
                 let is_link = attributes & ATTRIBUTE_REPARSE_POINT != 0 && tag & TAG_STANDS_FOR_ANOTHER_NAME != 0;
                 if !is_dots && !is_link {
                     let is_dir = attributes & ATTRIBUTE_DIRECTORY != 0;
-                    add(Entry { name: String::from_utf16_lossy(&wide), is_dir, size, key: (self.ntfs && !is_dir).then_some((0, id)) });
+                    let name = String::from_utf16_lossy(&wide);
+                    // The folder gives 0 for files that Windows compressed with its newer method.
+                    if !is_dir && size == 0 && length >= 1024 && attributes & ATTRIBUTES_IN_THE_CLOUD == 0 {
+                        size = size_of_file(&path.join(&name)).map_or(0, |s| s & !511);
+                    }
+                    add(Entry { name, is_dir, size, key: (self.ntfs && !is_dir).then_some((0, id)) });
                 }
                 if next == 0 { break; }
             }
