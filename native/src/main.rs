@@ -266,6 +266,7 @@ fn main() {
         std::process::exit(2);
     };
     list::prepare(&mut options.root);
+    for path in &mut options.skip { list::prepare(path); }
     let threads = options.threads;
     let s = Shared {
         queue: Mutex::new(vec![Job { id: 0, path: options.root.clone() }]),

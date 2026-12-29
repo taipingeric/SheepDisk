@@ -78,7 +78,9 @@ impl Lister {
                 let u32_at = |o: usize| u32::from_le_bytes(data[at + o..at + o + 4].try_into().unwrap());
                 let u64_at = |o: usize| u64::from_le_bytes(data[at + o..at + o + 8].try_into().unwrap());
                 let next = u32_at(0) as usize;
-                let size = u64_at(48);
+                // Tiny files live inside the file table and use no space of their own. Whole 512-byte
+                // units hide them, and match what the JavaScript scanner counts.
+                let size = u64_at(48) & !511;
                 let attributes = u32_at(56);
                 let name_length = u32_at(60) as usize;
                 let tag = u32_at(64); // the extended attribute size, or the tag of a reparse point

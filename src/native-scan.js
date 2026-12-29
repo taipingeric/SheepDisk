@@ -110,6 +110,7 @@ function scan(root, { small, skip, devices, threads = defaultThreads() }) {
   return { done, progress, cancel() { cancelled = true; if (child) child.kill(); } };
 }
 
-const defaultThreads = () => Math.max(4, Math.min(16, os.cpus().length));
+// Threads mostly wait for the disk, so more than one per core pays off.
+const defaultThreads = () => Math.max(8, Math.min(32, os.cpus().length * 2));
 
 module.exports = { program, scan };

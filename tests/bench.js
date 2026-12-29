@@ -1,5 +1,6 @@
 // Compares the native scanner with the JavaScript one on a real folder.
 // Usage: node tests/bench.js FOLDER [threads,threads,...]
+const { execFileSync } = require('child_process');
 const os = require('os');
 const { scanInJs } = require('../src/scanner');
 const native = require('../src/native-scan');
@@ -16,9 +17,20 @@ async function time(label, start) {
   return s;
 }
 
+/** Forgets what the system remembers about the disk, as after a restart. Only macOS can do it here. */
+const forget = () => { if (process.env.CI && process.platform === 'darwin') execFileSync('sudo', ['purge']); };
+
 async function main() {
   console.log(`${os.cpus().length} cores, ${root}`);
-  await time('native cold', () => native.scan(root, options));
+  if (process.platform === 'darwin') {
+    forget();
+    await time('js cold', () => scanInJs(root));
+    for (const threads of counts) {
+      forget();
+      await time(`cold x${threads}`, () => native.scan(root, { ...options, threads }));
+    }
+  }
+  await time('warm up', () => native.scan(root, options));
   const js = [];
   const fast = [];
   for (let i = 0; i < 2; i++) {
