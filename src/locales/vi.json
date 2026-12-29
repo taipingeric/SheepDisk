@@ -101,5 +101,6 @@
   "sysOther": "Tệp hệ thống khác",
   "sysSwap": "Bộ nhớ trên ổ đĩa (swap)",
   "sysStartup": "Tệp để khởi động và cập nhật macOS",
-  "sysUnseen": "Ảnh chụp nhanh và thư mục không có quyền"
+  "sysUnseen": "Ảnh chụp nhanh và thư mục không có quyền",
+  "copyPath": "Sao chép đường dẫn đầy đủ"
 }

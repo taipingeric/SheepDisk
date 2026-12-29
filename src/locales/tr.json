@@ -101,5 +101,6 @@
   "sysOther": "Diğer sistem dosyaları",
   "sysSwap": "Diskteki bellek (takas)",
   "sysStartup": "macOS’i başlatma ve güncelleme dosyaları",
-  "sysUnseen": "Anlık görüntüler ve erişilemeyen klasörler"
+  "sysUnseen": "Anlık görüntüler ve erişilemeyen klasörler",
+  "copyPath": "Tam yolu kopyala"
 }

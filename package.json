@@ -1,7 +1,7 @@
 {
   "name": "sheepdisk",
   "productName": "SheepDisk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "See which folders fill your disk, and clean them up.",
   "private": true,
   "main": "src/main.js",

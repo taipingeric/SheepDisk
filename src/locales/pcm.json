@@ -101,5 +101,6 @@
   "sysOther": "Other system files",
   "sysSwap": "Memory wey dey disk (swap)",
   "sysStartup": "Files to start and update macOS",
-  "sysUnseen": "Snapshots and folders wey no get permission"
+  "sysUnseen": "Snapshots and folders wey no get permission",
+  "copyPath": "Copy the full path"
 }

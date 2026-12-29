@@ -1,6 +1,6 @@
 // Drives the real window on a made-up folder and saves screenshots.
 // Usage: electron tests/ui.js OUTPUT_DIR
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -96,6 +96,14 @@ async function main() {
     await js(`open(view.slices[0].id)`);
     await until('view.trail.length === 2');
   }
+
+  // The right-click menu copies the full path.
+  await js("$('rows').children[0].dispatchEvent(new MouseEvent('contextmenu', { clientX: 700, clientY: 250, bubbles: true, cancelable: true }))");
+  await shot('13-menu');
+  await clipboard.clear();
+  await js("[...$('menu').children].find((b) => b.textContent === '複製完整路徑').click()");
+  for (let i = 0; i < 40 && !(await clipboard.readText()); i++) await wait(50);
+  assert.equal(await clipboard.readText(), await js('view.rows[0].path'), 'the full path is copied');
 
   const before = await js('({ size: view.size, victim: view.rows[0], child: view.rows[0] && view.slices[0].children[0] })');
   await js('collect(view.slices[0].children[0])');

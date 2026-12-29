@@ -101,5 +101,6 @@
   "sysOther": "Otros archivos del sistema",
   "sysSwap": "Memoria en disco (swap)",
   "sysStartup": "Archivos para iniciar y actualizar macOS",
-  "sysUnseen": "Instantáneas y carpetas sin acceso"
+  "sysUnseen": "Instantáneas y carpetas sin acceso",
+  "copyPath": "Copiar ruta completa"
 }

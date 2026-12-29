@@ -101,5 +101,6 @@
   "sysOther": "其他系統檔案",
   "sysSwap": "放在硬碟上的記憶體（swap）",
   "sysStartup": "開機和更新 macOS 用的檔案",
-  "sysUnseen": "快照和沒有權限看的資料夾"
+  "sysUnseen": "快照和沒有權限看的資料夾",
+  "copyPath": "複製完整路徑"
 }

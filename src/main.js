@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('./disk-fs');
@@ -143,6 +143,11 @@ const api = {
     const scanned = tree;
     const helpers = await mac.helperVolumes().catch(() => undefined);
     return breakdown(scanned.root, helpers).map((g) => ({ ...g, parts: g.parts.slice(0, 50).map(({ node, size }) => ({ ...scanned.brief(node), size })) }));
+  },
+
+  async copyPath(id) {
+    const n = tree && tree.get(id);
+    if (n && isReal(n)) await clipboard.writeText(fullPath(n));
   },
 
   openTrash() {

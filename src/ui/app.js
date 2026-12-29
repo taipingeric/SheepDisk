@@ -237,6 +237,7 @@ function showMenu(n, e) {
     ...(n.kind === 'dir' ? [item(t('open'), () => open(n.id))] : []),
     item(t('preview'), () => showPreview(n)),
     item(t(mac ? 'showInFinder' : 'showInExplorer'), () => disk.reveal(n.id)),
+    item(t('copyPath'), () => disk.copyPath(n.id)),
     item(t('collect'), () => collect(n)));
   m.hidden = false;
   m.style.left = `${Math.min(e.clientX, innerWidth - m.offsetWidth - 4)}px`;

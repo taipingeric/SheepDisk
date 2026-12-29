@@ -101,5 +101,6 @@
   "sysOther": "Andere Systemdateien",
   "sysSwap": "Ausgelagerter Arbeitsspeicher (Swap)",
   "sysStartup": "Dateien zum Starten und Aktualisieren von macOS",
-  "sysUnseen": "Snapshots und Ordner ohne Zugriff"
+  "sysUnseen": "Snapshots und Ordner ohne Zugriff",
+  "copyPath": "Vollständigen Pfad kopieren"
 }

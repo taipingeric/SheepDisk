@@ -101,5 +101,6 @@
   "sysOther": "Autres fichiers système",
   "sysSwap": "Mémoire sur disque (swap)",
   "sysStartup": "Fichiers de démarrage et de mise à jour de macOS",
-  "sysUnseen": "Instantanés et dossiers sans accès"
+  "sysUnseen": "Instantanés et dossiers sans accès",
+  "copyPath": "Copier le chemin complet"
 }
