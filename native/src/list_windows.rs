@@ -57,7 +57,30 @@ pub fn prepare(root: &mut PathBuf) {
     };
 }
 
-fn open(dir: &Path) -> io::Result<File> {
+fn disk_name(root: &Path) -> Option<String> {
+    let text = root.to_str()?.strip_prefix(r"\\?\")?;
+    let letter = text.strip_suffix(r":\").filter(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_alphabetic())?;
+    Some(format!(r"\\.\{letter}:"))
+}
+
+/// Whether `root` is a whole disk that has a file table.
+pub fn has_table(root: &Path) -> bool { disk_name(root).is_some() && is_ntfs(root) }
+
+/// The whole disk for reading, if `root` is one and Windows allows it.
+pub fn open_disk(root: &Path) -> Option<File> {
+    let name = disk_name(root)?;
+    let disk = File::open(&name).ok()?;
+    // Recent changes may only be in memory. This writes them out and nothing else.
+    if let Ok(f) = OpenOptions::new().read(true).write(true).open(&name) { let _ = f.sync_all(); }
+    Some(disk)
+}
+
+pub fn open_pipe(name: &Path) -> io::Result<File> {
+    const SECURITY_IDENTIFICATION: u32 = 0x1_0000; // the other side must not act with our rights
+    OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(name)
+}
+
+pub fn open(dir: &Path) -> io::Result<File> {
     OpenOptions::new().access_mode(FILE_LIST_DIRECTORY | SYNCHRONIZE).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)
 }
 
@@ -69,7 +92,7 @@ fn is_ntfs(root: &Path) -> bool {
     ok != 0 && std::ffi::OsStr::new("NTFS").encode_wide().chain([0]).eq(system[..5].iter().copied())
 }
 
-fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
+pub fn open_nearby(parent: &File, name: &[u16], access: u32, options: u32) -> Option<File> {
     let bytes = u16::try_from(name.len() * 2).ok()?;
     let name = UnicodeString { length: bytes, capacity: bytes, text: name.as_ptr() };
     let object = ObjectAttributes {
@@ -78,7 +101,7 @@ fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
     };
     let mut handle = null_mut();
     let mut status = [0usize; 2];
-    let r = unsafe { NtOpenFile(&mut handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &object, &mut status, SHARE_ALL, WAIT_DIRECTORY_BACKUP) };
+    let r = unsafe { NtOpenFile(&mut handle, access, &object, &mut status, SHARE_ALL, options) };
     (r >= 0).then(|| unsafe { File::from_raw_handle(handle.cast()) })
 }
 
@@ -97,7 +120,7 @@ impl Lister {
     pub fn new(root: &Path, _devices: &[u64]) -> Self { Lister { ntfs: is_ntfs(root), buf: vec![0; BUFFER / 8] } }
 
     pub fn open(&self, dir: &Path, parent: Option<&File>) -> io::Result<Option<File>> {
-        let nearby = parent.zip(dir.file_name()).and_then(|(p, name)| open_nearby(p, &name.encode_wide().collect::<Vec<_>>()));
+        let nearby = parent.zip(dir.file_name()).and_then(|(p, name)| open_nearby(p, &name.encode_wide().collect::<Vec<_>>(), FILE_LIST_DIRECTORY | SYNCHRONIZE, WAIT_DIRECTORY_BACKUP));
         // Mounted disks show up as links here, so they were left out already.
         Ok(Some(match nearby { Some(f) => f, None => open(dir)? }))
     }

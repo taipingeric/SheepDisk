@@ -109,3 +109,15 @@ impl Lister {
         }
     }
 }
+
+/// Reading the file table needs Windows. Elsewhere a disk image can stand in for the disk, for tests.
+pub fn open_disk(root: &Path) -> Option<File> {
+    root.is_file().then(|| File::open(root).ok()).flatten()
+}
+
+/// The app listens on a socket, because a scanner with other rights cannot share its output.
+pub fn open_pipe(name: &Path) -> io::Result<File> {
+    std::os::unix::net::UnixStream::connect(name).map(|s| File::from(std::os::fd::OwnedFd::from(s)))
+}
+
+pub fn has_table(_root: &Path) -> bool { false }

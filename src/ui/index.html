@@ -1,19 +1,22 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src preview: data:; media-src preview:">
 <title>SheepDisk</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="home" class="screen">
   <h1>SheepDisk</h1>
-  <p class="dim">選一個硬碟，看看是誰佔了空間。</p>
+  <p class="dim" data-t="intro"></p>
   <div id="drives"></div>
   <div class="line">
-    <button id="choose">選一個資料夾…</button>
-    <button id="trash">打開資源回收筒</button>
+    <button id="choose" data-t="chooseFolder"></button>
+    <button id="trash" data-t="openBin"></button>
+    <button id="snapshots" data-t="snapshots" hidden></button>
+    <button id="forgetSpeed" data-t="forgetSpeed" hidden></button>
+    <label id="languageBox"><span data-t="language"></span> <select id="language"></select></label>
   </div>
 </main>
 
@@ -22,15 +25,16 @@
   <progress id="busyBar"></progress>
   <p id="busyInfo"></p>
   <p id="busyPath" class="dim cut"></p>
-  <button id="cancelScan">取消</button>
+  <button id="cancelScan" data-t="cancel"></button>
 </main>
 
 <main id="result" class="screen" hidden>
   <header>
-    <button id="goHome">← 硬碟列表</button>
+    <button id="goHome" data-t="goHome"></button>
     <nav id="crumbs"></nav>
     <span id="free" class="dim"></span>
-    <button id="rescan">重新掃描</button>
+    <button id="systemData" data-t="systemData" hidden></button>
+    <button id="rescan" data-t="rescan"></button>
   </header>
   <p id="denied" hidden></p>
   <div id="middle">
@@ -39,8 +43,8 @@
       <h2 id="viewName" class="cut"></h2>
       <p id="viewInfo" class="dim"></p>
       <div class="line">
-        <button id="reveal">打開位置</button>
-        <button id="collectView">把這個資料夾放進待刪籃</button>
+        <button id="reveal" data-t="reveal"></button>
+        <button id="collectView" data-t="collectFolder"></button>
       </div>
       <ul id="rows"></ul>
     </aside>
@@ -48,23 +52,81 @@
   <footer id="basket">
     <span id="basketText"></span>
     <div id="chips"></div>
-    <button id="clear">清掉籃子</button>
-    <button id="ask" class="danger">刪除…</button>
+    <button id="clear" data-t="clearBasket"></button>
+    <button id="ask" class="danger" data-t="askDelete"></button>
   </footer>
 </main>
+
+<div id="freeing" hidden>
+  <div class="line"><span data-t="freeing"></span><button id="stopFreeing" data-t="stop"></button></div>
+  <progress id="freeingBar" max="1"></progress>
+  <span id="freeingInfo" class="dim"></span>
+</div>
 
 <div id="menu" hidden></div>
 
 <dialog id="dialog">
   <h2 id="dialogTitle"></h2>
   <div id="dialogList"></div>
+  <div id="deleting" hidden>
+    <progress id="deleteBar" max="1"></progress>
+    <p id="deleteInfo"></p>
+    <p id="deletePath" class="dim cut"></p>
+    <p id="deleteSlow" data-t="slow" hidden></p>
+  </div>
   <p id="dialogNote" class="dim"></p>
   <div class="line end">
-    <button id="no">取消</button>
-    <button id="erase" class="danger">永久刪除</button>
-    <button id="recycle" class="main">移到資源回收筒</button>
+    <button id="stop" data-t="stop"></button>
+    <button id="no"></button>
+    <button id="erase" class="danger"></button>
+    <button id="recycle" class="main" data-t="recycle"></button>
   </div>
 </dialog>
+
+<dialog id="speed">
+  <h2 data-t="speedTitle"></h2>
+  <p id="speedText"></p>
+  <p id="speedNote" class="dim"></p>
+  <label><input type="checkbox" id="speedKeep"> <span data-t="speedKeep"></span></label>
+  <div class="line end">
+    <button id="speedNormal" data-t="speedNormal"></button>
+    <button id="speedAdmin" class="main" data-t="speedAdmin"></button>
+  </div>
+</dialog>
+
+<dialog id="preview">
+  <h2 id="previewName" class="cut"></h2>
+  <p id="previewInfo" class="dim"></p>
+  <div id="previewBox"></div>
+</dialog>
+
+<dialog id="panel">
+  <h2 id="panelTitle"></h2>
+  <p id="panelNote" class="dim"></p>
+  <div id="panelList"></div>
+  <div class="line end">
+    <button id="panelClose" data-t="ok"></button>
+    <button id="panelDelete" class="danger" data-t="snapshotsDelete"></button>
+  </div>
+</dialog>
+
+<dialog id="unfinished">
+  <h2 data-t="unfinishedTitle"></h2>
+  <p data-t="unfinishedText"></p>
+  <div id="unfinishedList"></div>
+  <div class="line end">
+    <button id="putBack" data-t="putBack"></button>
+    <button id="continueDeleting" class="danger" data-t="continueDeleting"></button>
+  </div>
+</dialog>
+
+<dialog id="firstLanguage">
+  <h2 data-t="chooseLanguage"></h2>
+  <div id="languages"></div>
+  <p class="dim" data-t="changeLater"></p>
+  <div class="line end"><button id="languageDone" class="main" data-t="continue"></button></div>
+</dialog>
+<script src="text.js"></script>
 <script src="sunburst.js"></script>
 <script src="app.js"></script>
 </body>

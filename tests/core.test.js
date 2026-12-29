@@ -151,7 +151,7 @@ test('a failed delete leaves file permissions alone', { skip: win || process.get
 test('blocked paths are never passed on to be deleted', async (t) => {
   const { root } = sample(t);
   let called = false;
-  const opts = { check: () => 'no', trash: async () => { called = true; } };
+  const opts = { check: () => 'guardSystem', trash: async () => { called = true; } };
   assert.equal((await remove(root, { ...opts, permanent: false })).length, 1);
   assert.equal((await remove(root, { ...opts, permanent: true })).length, 1);
   assert.ok(!called && fs.existsSync(path.join(root, 'keep.bin')));
@@ -194,4 +194,211 @@ test('macOS rules', () => {
     '/Users/me/Library/Mobile Documents/com~apple~CloudDocs',
     '/Volumes/USB', '/System/Volumes/Data/Users/me', '/private/var']) assert.ok(check(p), p);
   for (const p of ['/Users/me/Downloads/a.dmg', '/Users/me/Library/Caches', '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/x', '/Applications/Old.app', '/Volumes/USB/x', '/System/Volumes/Data/Users/me/x']) assert.equal(check(p), null, p);
+});
+
+test('every language has every text, with the same values in it', () => {
+  const { NAMES, match, load } = require('../src/i18n');
+  const { makeT } = require('../src/ui/text');
+  const files = fs.readdirSync(path.join(__dirname, '../src/locales')).map((f) => f.replace('.json', ''));
+  assert.deepEqual(files.sort(), Object.keys(NAMES).sort());
+  const names = (s) => [...new Set([...s.matchAll(/\{(\w+)/g)].map((m) => m[1]))].filter((n) => n !== 'bin').sort();
+  const en = load('en');
+  for (const l of files) {
+    const texts = load(l);
+    assert.deepEqual(Object.keys(texts), Object.keys(en), l);
+    for (const [key, s] of Object.entries(texts)) {
+      assert.ok(s, `${l} ${key}`);
+      assert.deepEqual(names(s), names(en[key]), `${l} ${key}`);
+      assert.doesNotMatch(makeT(texts, l)(key, { n: 2, free: 'x', total: 'x', root: 'x', path: 'x', size: 'x', reason: 'x', date: 'x' }), /[{}|]|undefined/, `${l} ${key}`);
+    }
+  }
+  assert.equal(makeT(en, 'en')('files', { n: 1 }), '1 file');
+  assert.equal(makeT(en, 'en')('files', { n: 1234 }), '1,234 files');
+  for (const [wanted, l] of [[['zh-Hant-TW'], 'zh-TW'], [['zh-HK'], 'zh-TW'], [['zh-Hans-HK'], 'zh-CN'], [['zh_CN'], 'zh-CN'], [['pt-BR'], 'pt'], [['xx', 'ja-JP'], 'ja'], [[], 'en'], [['ko-KR'], 'en']]) assert.equal(match(wanted), l, wanted.join());
+});
+
+test('the administrator scanner sends its result over its own connection', { skip: process.platform === 'win32' || !native.program }, async () => {
+  const { execFile, execFileSync } = require('child_process');
+  const skip = fs.readdirSync('/').filter((n) => n !== 'usr').map((n) => `/${n}`);
+  const start = (args, answer) => execFile(native.program, args, answer);
+  const job = native.scanAsAdmin('/', { small: 65536, skip, start });
+  const r = await job.done;
+  assert.ok(r.admin && r.tree.files > 0);
+  await assert.rejects(native.scanAsAdmin('/', { small: 65536, start: (_a, answer) => execFile('false', answer) }).done, /rights/);
+  const stopped = native.scanAsAdmin('/', { small: 65536, skip, start });
+  setTimeout(() => stopped.cancel(), 20);
+  assert.equal(await stopped.done, null);
+  if (process.platform === 'darwin') {
+    // The real script, but without the part that asks for the password.
+    const lines = native.MAC_SCRIPT.map((l) => l.replace(' with administrator privileges', '').replace('> /dev/null 2>&1', ''));
+    const out = execFileSync('/usr/bin/osascript', [...lines.flatMap((l) => ['-e', l]), 'prompt', '/bin/echo', "a'b", '$HOME; x']);
+    assert.equal(out.toString().trim(), "a'b $HOME; x");
+  }
+});
+
+test('system data is sorted into groups, and nothing counts twice', () => {
+  const { breakdown } = require('../src/system-data');
+  const dir = (name, ...children) => {
+    const n = { kind: 'dir', name, children, size: children.reduce((s, c) => s + c.size, 0) };
+    for (const c of children) c.parent = n;
+    return n;
+  };
+  const f = (name, size) => ({ kind: 'file', name, size });
+  const root = dir('/',
+    dir('Users', dir('me',
+      dir('Library', dir('Caches', f('a', 1)), dir('Application Support', dir('MobileSync', f('b', 20)), f('c', 300)), dir('Mail', f('d', 4000)), f('e', 50000)),
+      dir('.npm', f('f', 600000)), dir('Documents', f('g', 7000000)))),
+    dir('System', f('h', 80000000)), dir('private', dir('var', dir('log', f('i', 3)), f('j', 40000))),
+    { kind: 'unseen', name: '', size: 1000 });
+  const sizes = Object.fromEntries(breakdown(root, { swap: 100, startup: 200 }).map((g) => [g.key, g.size]));
+  assert.deepEqual(sizes, { sysHidden: 600000, sysOther: 90000, sysUnseen: 700, sysAppData: 300, sysStartup: 200, sysSwap: 100, sysBackups: 20, sysLogs: 3, sysCaches: 1 });
+});
+
+test('Mac snapshots: finds one, deletes one', { skip: process.platform !== 'darwin' }, async (t) => {
+  const mac = require('../src/mac-storage');
+  assert.equal(mac.describe('com.apple.os.update-ABC').stamp, null, 'never deletes the ones of macOS itself');
+  const helpers = await mac.helperVolumes();
+  assert.ok(helpers.startup > 0, JSON.stringify(helpers));
+  const { spawnSync } = require('child_process');
+  const tries = [['tmutil', 'localsnapshot'], ['sudo', '-n', 'tmutil', 'localsnapshot'], ['sudo', '-n', 'tmutil', 'snapshot']].map(([cmd, ...args]) => {
+    const r = spawnSync(cmd, args, { encoding: 'utf8' });
+    return `${cmd} ${args.join(' ')}: ${r.status} ${r.stdout}${r.stderr}`;
+  });
+  tries.forEach((x) => t.diagnostic(x.replace(/\s+/g, ' ')));
+  t.diagnostic(spawnSync('diskutil', ['apfs', 'listSnapshots', '/System/Volumes/Data'], { encoding: 'utf8' }).stdout);
+  const own = (await mac.listSnapshots()).filter((s) => s.stamp);
+  // The system itself starts from a snapshot, which shows that the list is read correctly.
+  const system = await mac.listSnapshots('/');
+  t.diagnostic(JSON.stringify(system));
+  assert.ok(system.length && system.every((s) => s.name && !s.stamp), 'the snapshot of macOS is listed');
+  if (!own.length) { t.skip('this Mac cannot make a snapshot, so deleting one was not tested'); return; }
+  assert.ok(Math.abs(own.at(-1).date - Date.now()) < 600000, 'the date is right');
+  assert.deepEqual(await mac.deleteSnapshots(own.map((s) => s.name), async ([cmd, ...args]) => {
+    t.diagnostic(`needs administrator rights: ${spawnSync('sudo', ['-n', cmd, ...args], { encoding: 'utf8' }).stderr}`);
+  }), [], 'they are gone');
+});
+
+test('permanent delete tells about every file', async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  for (let i = 0; i < 30; i++) make(path.join(top, `d${i % 3}`, `${i}.bin`), 10);
+  const seen = [];
+  assert.deepEqual(await remove(top, { permanent: true, check: () => null, onFile: (p) => seen.push(p) }), []);
+  assert.equal(new Set(seen).size, 30);
+  assert.ok(seen.every((p) => p.startsWith(top) && p.endsWith('.bin')));
+});
+
+test('a permanent delete can be stopped, and keeps what is left', async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  for (let i = 0; i < 300; i++) make(path.join(top, `d${i % 3}`, `${i}.bin`), 10);
+  const signal = { stopped: false };
+  let seen = 0;
+  const problems = await remove(top, { permanent: true, check: () => null, signal, onFile: () => { if (++seen === 20) signal.stopped = true; } });
+  assert.deepEqual(problems, []);
+  assert.equal((await run(top)).files, 300 - seen);
+  assert.ok(seen >= 20 && seen < 40, String(seen));
+});
+
+const { Eraser, eraseNative } = require('../src/eraser');
+const many = (top, n) => { for (let i = 0; i < n; i++) make(path.join(top, `d${i % 7}`, `e${i % 50}`, `${i}.bin`), 10); };
+
+test('the native eraser removes everything, but not what links point to', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  many(top, 2000);
+  for (let i = 0; i < 500; i++) make(path.join(top, 'flat', `${i} 羊.bin`), 0);
+  make(path.join(root, 'target', 'safe.bin'), 10);
+  fs.symlinkSync(path.join(root, 'target'), path.join(top, 'link'), 'junction');
+  make(path.join(top, 'read only', 'r.bin'), 10);
+  fs.chmodSync(path.join(top, 'read only', 'r.bin'), 0o444);
+  make(path.join(top, ...Array(8).fill('x'.repeat(60)), 'deep.bin'), 10);
+  let last = 0;
+  assert.deepEqual(await eraseNative(top, { onFile: (_p, n) => { last = n; } }), []);
+  assert.ok(!fs.existsSync(top));
+  assert.equal(last, 2503);
+  assert.ok(fs.existsSync(path.join(root, 'target', 'safe.bin')));
+});
+
+test('a folder is out of sight at once, and deleted in the background', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  const list = path.join(root, 'list.json');
+  many(top, 3000);
+  const told = [];
+  const eraser = new Eraser({ list, onProblems: (...x) => told.push(x) });
+  assert.equal(await eraser.take(top, 3000), true);
+  assert.ok(!fs.existsSync(top) && eraser.busy);
+  assert.equal(JSON.parse(fs.readFileSync(list)).length, 1);
+  many(top, 20); // a new folder of the same name is not touched
+  await eraser.idle;
+  assert.deepEqual([told, JSON.parse(fs.readFileSync(list)), fs.readdirSync(root).filter((n) => n.startsWith('.sheepdisk')), fs.existsSync(top)], [[], [], [], true]);
+  assert.equal(await eraser.take(path.join(root, 'nothing here'), 1), false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(list)), []);
+});
+
+test('stopping gives the rest its name back, and a restart asks first', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  const list = path.join(root, 'list.json');
+  many(top, 20000);
+  const told = [];
+  const eraser = new Eraser({ list, onProblems: (...x) => told.push(x) });
+  await eraser.take(top, 20000);
+  eraser.stop();
+  await eraser.idle;
+  assert.deepEqual(told, [[[], true]]);
+  assert.ok((await run(top)).files > 0, 'the rest is back');
+
+  // As if the app had crashed after the rename. Entries that are not ours are ignored.
+  const aside = path.join(root, '.sheepdisk-0123456789abcdef');
+  fs.renameSync(top, aside);
+  fs.writeFileSync(list, JSON.stringify([{ from: top, to: aside, files: 5 }, { from: path.join(root, 'x'), to: path.join(root, 'keep.bin') }, { from: path.join(root, 'x'), to: root }]));
+  const count = (await run(aside)).files;
+  let next = new Eraser({ list });
+  next.load();
+  const [left, ...others] = await next.leftOver();
+  assert.deepEqual([left.folder, left.files, others.length], [top, count, 0]);
+  assert.ok(left.names.length && left.names.every((n) => n.startsWith(top + path.sep)));
+  assert.equal((await run(aside)).files, count, 'nothing is deleted before the user decides');
+  await next.decide(false);
+  assert.equal((await run(top)).files, count, 'put back');
+  assert.deepEqual(JSON.parse(fs.readFileSync(list)), []);
+
+  fs.renameSync(top, aside);
+  fs.writeFileSync(list, JSON.stringify([{ from: top, to: aside, files: 5 }, { from: path.join(root, 'usb', 'a'), to: path.join(root, 'usb', path.basename(aside)), files: 1 }]));
+  next = new Eraser({ list });
+  next.load();
+  next.update();
+  assert.equal(JSON.parse(fs.readFileSync(list)).length, 2, 'closing the app again forgets nothing, not even on a disk that is not connected');
+  await next.decide(true);
+  await next.idle;
+  assert.ok(!fs.existsSync(aside) && !fs.existsSync(top) && fs.existsSync(path.join(root, 'keep.bin')));
+});
+
+test('what cannot be deleted gets its name back', { skip: !native.program || (process.platform !== 'win32' && process.getuid() === 0) }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  many(top, 400);
+  let end = () => {};
+  if (process.platform === 'win32') {
+    // A file opened without sharing. Windows then refuses the rename too, so nothing is taken away.
+    const script = `$f = [IO.File]::Open('${path.join(top, 'd0', 'e0', '0.bin')}', 'Open', 'Read', 'None'); 'open'; [Console]::ReadLine()`;
+    const holder = require('child_process').spawn('powershell.exe', ['-NoProfile', '-Command', script], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await new Promise((resolve) => { holder.stdout.once('data', resolve); });
+    end = () => new Promise((resolve) => { holder.on('close', resolve); holder.stdin.end('\n'); });
+  } else {
+    fs.chmodSync(path.join(top, 'd0', 'e0'), 0o555);
+    end = async () => fs.chmodSync(path.join(top, 'd0', 'e0'), 0o755);
+  }
+  const told = [];
+  const eraser = new Eraser({ list: path.join(root, 'list.json'), onProblems: (left) => told.push(...left) });
+  const taken = await eraser.take(top, 400);
+  t.diagnostic(`taken: ${taken}`);
+  await eraser.idle;
+  if (!taken) told.push(...await eraseNative(top));
+  t.diagnostic(JSON.stringify(told.slice(0, 3)));
+  assert.ok(told.length && told.every((x) => x.path.startsWith(path.join(top, 'd0', 'e0')) && /^E(BUSY|PERM|ACCES)$/.test(x.code)));
+  assert.ok(fs.existsSync(path.join(top, 'd0', 'e0', '0.bin')) && !fs.existsSync(path.join(top, 'd1')));
+  await end();
 });

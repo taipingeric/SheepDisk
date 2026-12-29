@@ -1,8 +1,15 @@
 //! Fast folder scanner for SheepDisk. Prints the finished tree in a compact binary form.
 //!
 //! Usage: sheepscan ROOT --small BYTES --threads N [--skip PATH]... [--device N]...
+//!                  [--method auto|table|folders] [--pipe NAME]
+//!        sheepscan --erase FOLDER THREADS    (deletes it for good, see erase.rs)
+//!        sheepscan --can-read-table ROOT    (exit code 0: yes, 1: only as administrator, 2: never)
+//!
+//! `auto` reads the file table of a whole NTFS disk when Windows allows it, which takes an
+//! administrator. In every other case it opens the folders one by one.
 //!
 //! Output, little endian. Progress frames, then the tree, then `E`:
+//!   `M` the file table is being used
 //!   `P` f64 bytes, f64 files, f64 denied, u32 length, path
 //!   `T` nodes in pre-order: u8 kind (0 folder, 1 file, 2 small files, 3 unreadable folder),
 //!       u16 length, name, f64 size, f64 files, and for folders u32 number of children
@@ -21,6 +28,8 @@ use std::time::Duration;
 #[cfg_attr(windows, path = "list_windows.rs")]
 #[cfg_attr(not(any(target_os = "macos", windows)), path = "list_other.rs")]
 mod list;
+mod erase;
+mod table;
 
 pub struct Entry {
     pub name: String,
@@ -65,7 +74,10 @@ struct Folder {
     small: (u64, u64), // size, count
 }
 
-struct Options { root: PathBuf, small: u64, threads: usize, skip: Vec<PathBuf>, devices: Vec<u64> }
+#[derive(PartialEq)]
+enum Method { Auto, Table, Folders }
+
+struct Options { method: Method, pipe: Option<PathBuf>, root: PathBuf, small: u64, threads: usize, skip: Vec<PathBuf>, devices: Vec<u64> }
 
 /// File numbers are already well spread, so one multiplication is enough.
 #[derive(Default)]
@@ -80,6 +92,9 @@ impl Hasher for Quick {
 }
 type Seen = Mutex<HashSet<(u64, u64), BuildHasherDefault<Quick>>>;
 
+#[derive(Default)]
+struct Counters { bytes: AtomicU64, files: AtomicU64, denied: AtomicU64, want_path: AtomicBool, current: Mutex<String> }
+
 struct Shared {
     options: Options,
     queue: Mutex<Vec<Job>>,
@@ -88,11 +103,7 @@ struct Shared {
     pending: AtomicUsize, // folders found but not finished
     next_id: AtomicU32,
     seen: Vec<Seen>,
-    bytes: AtomicU64,
-    files: AtomicU64,
-    denied: AtomicU64,
-    want_path: AtomicBool,
-    current: Mutex<String>,
+    counters: Counters,
     results: Mutex<Vec<Vec<Folder>>>,
 }
 
@@ -126,8 +137,8 @@ impl Shared {
         let mut done: Vec<Folder> = Vec::new();
         let mut lister = list::Lister::new(&self.options.root, &self.options.devices);
         while let Some(job) = self.take(&mut local) {
-            if self.want_path.swap(false, Relaxed) {
-                *self.current.lock().unwrap() = job.path.to_string_lossy().into_owned();
+            if self.counters.want_path.swap(false, Relaxed) {
+                *self.counters.current.lock().unwrap() = job.path.to_string_lossy().into_owned();
             }
             let mut f = Folder { id: job.id, parent: 0, name: String::new(), denied: false, skipped: false, files: vec![], small: (0, 0) };
             let (mut bytes, mut files) = (0, 0);
@@ -160,10 +171,10 @@ impl Shared {
                 Ok(false) => f.skipped = true,
                 // A folder that vanished during the scan is not a permission problem.
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => { f.denied = true; self.denied.fetch_add(1, Relaxed); }
+                Err(_) => { f.denied = true; self.counters.denied.fetch_add(1, Relaxed); }
             }
-            self.bytes.fetch_add(bytes, Relaxed);
-            self.files.fetch_add(files, Relaxed);
+            self.counters.bytes.fetch_add(bytes, Relaxed);
+            self.counters.files.fetch_add(files, Relaxed);
             // Each folder gives two records: one from its parent with the name, one with its contents.
             done.append(&mut found);
             done.push(f);
@@ -177,6 +188,9 @@ impl Shared {
         self.results.lock().unwrap().push(done);
     }
 
+}
+
+impl Counters {
     fn report(&self, out: &mut impl Write) -> io::Result<()> {
         out.write_all(b"P")?;
         for v in [&self.bytes, &self.files, &self.denied] { out.write_all(&(v.load(Relaxed) as f64).to_le_bytes())?; }
@@ -249,13 +263,16 @@ fn write_tree(nodes: &[Node], out: &mut impl Write) -> io::Result<()> {
 
 fn options() -> Option<Options> {
     let mut args = std::env::args_os().skip(1);
-    let mut o = Options { root: args.next()?.into(), small: 65536, threads: 8, skip: vec![], devices: vec![] };
+    let mut o = Options { root: args.next()?.into(), small: 65536, threads: 8, skip: vec![], devices: vec![], method: Method::Auto, pipe: None };
     let number = |v: OsString| v.to_str()?.parse::<u64>().ok();
     while let Some(name) = args.next() {
         let value = args.next()?;
         match name.to_str()? {
             "--small" => o.small = number(value)?,
             "--threads" => o.threads = number(value)?.clamp(1, 64) as usize,
+            "--method" => o.method = match value.to_str()? { "auto" => Method::Auto, "table" => Method::Table, "folders" => Method::Folders, _ => return None },
+            // Started as administrator it must not write anywhere else. On a Mac it can only connect to a socket, never open a file.
+            "--pipe" => o.pipe = Some(value.to_str().filter(|v| cfg!(unix) || v.starts_with(r"\\.\pipe\sheepdisk-"))?.into()),
             "--skip" => o.skip.push(value.into()),
             "--device" => o.devices.push(number(value)?),
             _ => return None,
@@ -264,15 +281,25 @@ fn options() -> Option<Options> {
     Some(o)
 }
 
-fn main() {
-    let clock = std::time::Instant::now();
-    let timing = std::env::var_os("SHEEPSCAN_TIMING").is_some();
-    let Some(mut options) = options() else {
-        eprintln!("usage: sheepscan ROOT --small BYTES --threads N [--skip PATH]... [--device N]...");
-        std::process::exit(2);
-    };
-    list::prepare(&mut options.root);
-    for path in &mut options.skip { list::prepare(path); }
+/// Runs `work` on another thread and reports the progress until it is done.
+fn watch<T: Send>(counters: &Counters, out: &mut impl Write, work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(work);
+        let mut ticks = 0;
+        while !worker.is_finished() {
+            std::thread::sleep(Duration::from_millis(5));
+            ticks += 1;
+            if ticks % 20 == 0 { or_quit(counters.report(out)); }
+        }
+        worker.join().unwrap()
+    })
+}
+
+/// A write fails when the app is gone. Then there is nobody to scan for.
+fn or_quit(r: io::Result<()>) { if r.is_err() { std::process::exit(1) } }
+
+/// Opens every folder. Returns what they hold and how many there are.
+fn read_folders(options: Options, out: &mut impl Write) -> (Vec<Vec<Folder>>, usize, Counters) {
     let threads = options.threads;
     let s = Shared {
         queue: Mutex::new(vec![Job { id: 0, path: options.root.clone(), parent: None }]),
@@ -282,32 +309,62 @@ fn main() {
         pending: AtomicUsize::new(1),
         next_id: AtomicU32::new(1),
         seen: (0..64).map(|_| Seen::default()).collect(),
-        bytes: AtomicU64::new(0),
-        files: AtomicU64::new(0),
-        denied: AtomicU64::new(0),
-        want_path: AtomicBool::new(true),
-        current: Mutex::new(String::new()),
+        counters: Counters { want_path: AtomicBool::new(true), ..Default::default() },
         results: Mutex::new(Vec::new()),
     };
-    let mut out = BufWriter::with_capacity(1 << 18, io::stdout().lock());
-    // A write fails when the app is gone. Then there is nobody to scan for.
-    let or_quit = |r: io::Result<()>| if r.is_err() { std::process::exit(1) };
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(|| s.work())).collect();
-        let mut ticks = 0;
-        while !workers.iter().all(|w| w.is_finished()) {
-            std::thread::sleep(Duration::from_millis(5));
-            ticks += 1;
-            if ticks % 20 == 0 { or_quit(s.report(&mut out)); }
+    watch(&s.counters, out, || std::thread::scope(|scope| { for _ in 0..threads { scope.spawn(|| s.work()); } }));
+    (s.results.into_inner().unwrap(), s.next_id.into_inner() as usize, s.counters)
+}
+
+fn main() {
+    let clock = std::time::Instant::now();
+    let timing = std::env::var_os("SHEEPSCAN_TIMING").is_some();
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    if first.as_ref().is_some_and(|a| a == "--erase") {
+        let (Some(root), Some(threads), None) = (args.next(), args.next().and_then(|n| n.to_str()?.parse::<usize>().ok()), args.next()) else { std::process::exit(2) };
+        let mut root = PathBuf::from(root);
+        list::prepare(&mut root);
+        std::process::exit(erase::run(root, threads.clamp(1, 64)).map_or(1, |_| 0));
+    }
+    if first.is_some_and(|a| a == "--can-read-table") {
+        let mut root = PathBuf::from(args.next().unwrap_or_default());
+        list::prepare(&mut root);
+        std::process::exit(if list::open_disk(&root).is_some() { 0 } else if list::has_table(&root) { 1 } else { 2 });
+    }
+    let Some(mut options) = options() else {
+        eprintln!("wrong arguments, see native/src/main.rs");
+        std::process::exit(2);
+    };
+    list::prepare(&mut options.root);
+    for path in &mut options.skip { list::prepare(path); }
+    let target: Box<dyn Write> = match &options.pipe {
+        None => Box::new(io::stdout()),
+        Some(p) => match list::open_pipe(p) { Ok(f) => Box::new(f), Err(_) => std::process::exit(1) },
+    };
+    let mut out = BufWriter::with_capacity(1 << 18, target);
+
+    let mut found = None;
+    if options.method != Method::Folders {
+        if let Some(mut disk) = list::open_disk(&options.root) {
+            or_quit(out.write_all(b"M"));
+            let counters = Counters::default();
+            let threads = options.threads.min(8);
+            match watch(&counters, &mut out, || table::read(&mut disk, options.small, threads, &counters)) {
+                Ok((folders, len)) => found = Some((vec![folders], len, counters)),
+                Err(e) => if timing { eprintln!("file table: {e}") },
+            }
         }
-    });
-    or_quit(s.report(&mut out));
+        if found.is_none() && options.method == Method::Table { std::process::exit(3); }
+    }
+    let by_table = found.is_some();
+    let (folders, len, counters) = found.unwrap_or_else(|| read_folders(options, &mut out));
+    or_quit(counters.report(&mut out));
     let scanned = clock.elapsed();
-    let len = s.next_id.load(SeqCst) as usize;
-    let nodes = build(s.results.into_inner().unwrap(), len);
+    let nodes = build(folders, len);
     let built = clock.elapsed();
     or_quit(write_tree(&nodes, &mut out));
-    if timing { eprintln!("folders {len}, scanned {scanned:?}, built {built:?}, written {:?}", clock.elapsed()); }
+    if timing { eprintln!("{} folders {len}, scanned {scanned:?}, built {built:?}, written {:?}", if by_table { "table" } else { "walk" }, clock.elapsed()); }
     // Freeing millions of small blocks one by one would only cost time.
     std::process::exit(0);
 }
