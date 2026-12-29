@@ -2,6 +2,7 @@
 //!
 //! Usage: sheepscan ROOT --small BYTES --threads N [--skip PATH]... [--device N]...
 //!                  [--method auto|table|folders] [--pipe NAME]
+//!        sheepscan --erase FOLDER THREADS    (deletes it for good, see erase.rs)
 //!        sheepscan --can-read-table ROOT    (exit code 0: yes, 1: only as administrator, 2: never)
 //!
 //! `auto` reads the file table of a whole NTFS disk when Windows allows it, which takes an
@@ -27,6 +28,7 @@ use std::time::Duration;
 #[cfg_attr(windows, path = "list_windows.rs")]
 #[cfg_attr(not(any(target_os = "macos", windows)), path = "list_other.rs")]
 mod list;
+mod erase;
 mod table;
 
 pub struct Entry {
@@ -318,7 +320,14 @@ fn main() {
     let clock = std::time::Instant::now();
     let timing = std::env::var_os("SHEEPSCAN_TIMING").is_some();
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|a| a == "--can-read-table") {
+    let first = args.next();
+    if first.as_ref().is_some_and(|a| a == "--erase") {
+        let (Some(root), Some(threads), None) = (args.next(), args.next().and_then(|n| n.to_str()?.parse::<usize>().ok()), args.next()) else { std::process::exit(2) };
+        let mut root = PathBuf::from(root);
+        list::prepare(&mut root);
+        std::process::exit(erase::run(root, threads.clamp(1, 64)).map_or(1, |_| 0));
+    }
+    if first.is_some_and(|a| a == "--can-read-table") {
         let mut root = PathBuf::from(args.next().unwrap_or_default());
         list::prepare(&mut root);
         std::process::exit(if list::open_disk(&root).is_some() { 0 } else if list::has_table(&root) { 1 } else { 2 });

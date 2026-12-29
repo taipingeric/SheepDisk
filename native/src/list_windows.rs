@@ -80,7 +80,7 @@ pub fn open_pipe(name: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(name)
 }
 
-fn open(dir: &Path) -> io::Result<File> {
+pub fn open(dir: &Path) -> io::Result<File> {
     OpenOptions::new().access_mode(FILE_LIST_DIRECTORY | SYNCHRONIZE).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)
 }
 
@@ -92,7 +92,7 @@ fn is_ntfs(root: &Path) -> bool {
     ok != 0 && std::ffi::OsStr::new("NTFS").encode_wide().chain([0]).eq(system[..5].iter().copied())
 }
 
-fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
+pub fn open_nearby(parent: &File, name: &[u16], access: u32, options: u32) -> Option<File> {
     let bytes = u16::try_from(name.len() * 2).ok()?;
     let name = UnicodeString { length: bytes, capacity: bytes, text: name.as_ptr() };
     let object = ObjectAttributes {
@@ -101,7 +101,7 @@ fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
     };
     let mut handle = null_mut();
     let mut status = [0usize; 2];
-    let r = unsafe { NtOpenFile(&mut handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &object, &mut status, SHARE_ALL, WAIT_DIRECTORY_BACKUP) };
+    let r = unsafe { NtOpenFile(&mut handle, access, &object, &mut status, SHARE_ALL, options) };
     (r >= 0).then(|| unsafe { File::from_raw_handle(handle.cast()) })
 }
 
@@ -120,7 +120,7 @@ impl Lister {
     pub fn new(root: &Path, _devices: &[u64]) -> Self { Lister { ntfs: is_ntfs(root), buf: vec![0; BUFFER / 8] } }
 
     pub fn open(&self, dir: &Path, parent: Option<&File>) -> io::Result<Option<File>> {
-        let nearby = parent.zip(dir.file_name()).and_then(|(p, name)| open_nearby(p, &name.encode_wide().collect::<Vec<_>>()));
+        let nearby = parent.zip(dir.file_name()).and_then(|(p, name)| open_nearby(p, &name.encode_wide().collect::<Vec<_>>(), FILE_LIST_DIRECTORY | SYNCHRONIZE, WAIT_DIRECTORY_BACKUP));
         // Mounted disks show up as links here, so they were left out already.
         Ok(Some(match nearby { Some(f) => f, None => open(dir)? }))
     }

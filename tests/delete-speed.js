@@ -25,15 +25,15 @@ if (process.argv[3]) {
     const dir = path.join(base, 'files');
     fill(dir);
     const t = performance.now();
-    execFileSync(cmd, args(dir), { stdio: 'inherit', env: { ...process.env, ...env } });
+    execFileSync(cmd, args(dir).map(String), { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ...env } });
     const s = (performance.now() - t) / 1000;
     console.log(`${label.padEnd(24)} ${s.toFixed(2).padStart(7)} s ${Math.round(count / s)} files/s, gone: ${!fs.existsSync(dir)}`);
   };
   const ours = (atOnce, threads) => time(`${atOnce} at once, ${threads} threads`, process.execPath, (dir) => [__filename, count, dir, atOnce], { UV_THREADPOOL_SIZE: threads });
   ours(0, 4);
   ours(8, 4);
-  ours(16, 16);
-  ours(32, 32);
+  const { program } = require('../src/native-scan');
+  for (const n of [1, 2, 4, 8, 16, 32]) time(`native, ${n} threads`, program, (dir) => ['--erase', dir, n]);
   if (process.platform === 'win32') time('rmdir /s /q', 'cmd.exe', (dir) => ['/c', 'rmdir', '/s', '/q', dir]);
   else time('rm -rf', 'rm', (dir) => ['-rf', dir]);
   fs.rmSync(base, { recursive: true, force: true });
