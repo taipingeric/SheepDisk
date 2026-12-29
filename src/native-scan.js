@@ -95,7 +95,7 @@ function scan(root, { small, skip, devices, threads = defaultThreads() }) {
   let cancelled = false;
   const done = new Promise((resolve, reject) => {
     const parser = new Parser(root, progress);
-    child = spawn(program, args.map(String), { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    child = spawn(program, args.map(String), { stdio: ['ignore', 'pipe', process.env.SHEEPSCAN_TIMING ? 'inherit' : 'ignore'], windowsHide: true });
     child.on('error', reject);
     child.stdout.on('data', (chunk) => {
       if (cancelled) return;

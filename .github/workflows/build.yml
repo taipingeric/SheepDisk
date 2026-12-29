@@ -66,4 +66,7 @@ jobs:
         with:
           node-version: 22
       - run: npm run build:native
-      - run: npm run bench -- "${{ matrix.folder }}" 2,4,8,16,32
+      - run: npm run bench -- "${{ matrix.folder }}" 1,2,4,8,16,32
+        env:
+          SHEEPSCAN_TIMING: 1
+      - run: node tests/diff.js "${{ matrix.folder }}"

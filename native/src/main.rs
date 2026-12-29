@@ -261,6 +261,8 @@ fn options() -> Option<Options> {
 }
 
 fn main() {
+    let clock = std::time::Instant::now();
+    let timing = std::env::var_os("SHEEPSCAN_TIMING").is_some();
     let Some(mut options) = options() else {
         eprintln!("usage: sheepscan ROOT --small BYTES --threads N [--skip PATH]... [--device N]...");
         std::process::exit(2);
@@ -296,9 +298,12 @@ fn main() {
         }
     });
     or_quit(s.report(&mut out));
+    let scanned = clock.elapsed();
     let len = s.next_id.load(SeqCst) as usize;
     let nodes = build(s.results.into_inner().unwrap(), len);
+    let built = clock.elapsed();
     or_quit(write_tree(&nodes, &mut out));
+    if timing { eprintln!("folders {len}, scanned {scanned:?}, built {built:?}, written {:?}", clock.elapsed()); }
     // Freeing millions of small blocks one by one would only cost time.
     std::process::exit(0);
 }
