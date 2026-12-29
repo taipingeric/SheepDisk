@@ -28,6 +28,10 @@ jobs:
       - run: npm run test:ui
         timeout-minutes: 5
       - run: npm run dist
+        env:
+          # Without this, pull request builds skip signing and macOS calls the app damaged.
+          # The signature is ad hoc, so no secret is involved.
+          CSC_FOR_PULL_REQUEST: true
       - run: npm run test:packaged -- ${{ matrix.exe }}
         timeout-minutes: 5
       - name: Check the Mac signature
