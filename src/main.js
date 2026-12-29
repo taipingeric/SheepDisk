@@ -9,6 +9,9 @@ const { adminHelps } = require('./native-scan');
 const { remove, isGone } = require('./remover');
 const { listDrives, space } = require('./drives');
 const i18n = require('./i18n');
+const { preview, serve } = require('./preview');
+const mac = require('./mac-storage');
+const { breakdown } = require('./system-data');
 
 const { t } = i18n;
 
@@ -113,6 +116,35 @@ const api = {
     if (n && isReal(n)) shell.showItemInFolder(fullPath(n));
   },
 
+  /** Shows Quick Look on a Mac, and returns null. Elsewhere the window shows what this returns. */
+  async preview(id) {
+    const n = tree && tree.get(id);
+    if (!n || !isReal(n)) return null;
+    if (process.platform === 'darwin') { win.previewFile(fullPath(n), n.name); return null; }
+    try { return await preview(fullPath(n), id, i18n.forWindow().language); } catch { return { kind: 'none' }; }
+  },
+
+  snapshots: () => mac.listSnapshots(),
+
+  /** Returns which ones are left, what else there is, and how much space came free. */
+  async deleteSnapshots(names) {
+    if (deleting) return null;
+    deleting = true;
+    try {
+      const before = (await space('/')).free;
+      const left = await mac.deleteSnapshots(names.map(String));
+      return { left, freed: Math.max(0, (await space('/')).free - before), snapshots: await mac.listSnapshots() };
+    } finally { deleting = false; }
+  },
+
+  /** What macOS calls "System Data", in groups. Needs a scan of the whole startup disk. */
+  async systemData() {
+    if (!tree || tree.root.name !== '/') return null;
+    const scanned = tree;
+    const helpers = await mac.helperVolumes().catch(() => undefined);
+    return breakdown(scanned.root, helpers).map((g) => ({ ...g, parts: g.parts.slice(0, 50).map(({ node, size }) => ({ ...scanned.brief(node), size })) }));
+  },
+
   openTrash() {
     const { execFile } = require('child_process');
     if (process.platform === 'win32') execFile('explorer.exe', ['shell:RecycleBinFolder'], () => {});
@@ -154,6 +186,10 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   }
+  serve((id) => {
+    const n = tree && tree.get(id);
+    return n && n.kind === 'file' ? fullPath(n) : null;
+  });
   createWindow();
   app.on('activate', () => { if (!win) createWindow(); });
 });

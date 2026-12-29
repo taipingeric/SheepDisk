@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const calls = ['platform', 'texts', 'setLanguage', 'drives', 'chooseFolder', 'asksForAdmin', 'scan', 'cancelScan', 'open', 'mayDelete', 'reveal', 'openTrash', 'remove'];
+const calls = ['platform', 'texts', 'setLanguage', 'drives', 'chooseFolder', 'asksForAdmin', 'scan', 'cancelScan', 'open', 'mayDelete', 'reveal', 'openTrash', 'preview', 'snapshots', 'deleteSnapshots', 'systemData', 'remove'];
 const disk = Object.fromEntries(calls.map((c) => [c, (...args) => ipcRenderer.invoke(c, ...args)]));
 disk.onProgress = (fn) => { ipcRenderer.on('progress', (_event, p) => fn(p)); };
 contextBridge.exposeInMainWorld('disk', disk);

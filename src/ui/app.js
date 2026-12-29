@@ -68,6 +68,7 @@ async function showHome() {
   basket.clear();
   view = null;
   screen('home');
+  $('snapshots').hidden = !mac;
   $('forgetSpeed').hidden = !localStorage.getItem(SPEED);
   const list = await disk.drives();
   $('drives').replaceChildren(...list.map((d) => {
@@ -101,11 +102,12 @@ function askSpeed() {
   return new Promise((resolve) => {
     const answer = (choice) => {
       if (choice && $('speedKeep').checked) localStorage.setItem(SPEED, choice);
-      d.onclose = null; // it comes late, and could end the next question
+      d.onclose = null;
       d.close();
       resolve(choice && choice === 'admin');
     };
-    d.onclose = () => answer(null);
+    // The event can come late, when the question is already open again.
+    d.onclose = () => { if (!d.open) answer(null); };
     $('speedNormal').onclick = () => answer('normal');
     $('speedAdmin').onclick = () => answer('admin');
   });
@@ -136,6 +138,7 @@ async function startScan(path) {
     ...(r.refused ? [t('refused')] : []),
     ...(r.denied ? [t('denied', { n: r.denied }), t(mac ? 'deniedMac' : 'deniedWindows')] : []),
   ].join(' ');
+  $('systemData').hidden = !mac || r.view.path !== '/';
   screen('result');
   render(r.view, false);
 }
@@ -147,6 +150,7 @@ const chart = new Sunburst($('chart'), {
   up: goUp,
   menu: showMenu,
   hover(n, e) {
+    point(n);
     for (const li of $('rows').children) li.classList.toggle('hot', !!n && li.dataset.id === String(n.id));
     const tip = $('tip');
     tip.hidden = !n;
@@ -172,6 +176,7 @@ function goUp() {
 
 function render(v, animate) {
   view = v;
+  current = null;
   $('tip').hidden = true;
   chart.show(v, animate);
   $('viewName').textContent = v.name;
@@ -201,8 +206,9 @@ function row(n, i) {
   li.dataset.id = n.id;
   li.node = n;
   li.onclick = () => (n.kind === 'dir' ? open(n.id) : pick(n.id));
-  li.onmouseenter = () => chart.highlight(n.id);
-  li.onmouseleave = () => chart.highlight(null);
+  li.onfocus = () => { current = n; };
+  li.onmouseenter = () => { point(n); chart.highlight(n.id); };
+  li.onmouseleave = () => { point(null); chart.highlight(null); };
   li.oncontextmenu = (e) => showMenu(n, e);
   li.ondragstart = (e) => dragStart(n, e);
   li.onkeydown = (e) => {
@@ -229,12 +235,123 @@ function showMenu(n, e) {
   const m = $('menu');
   m.replaceChildren(
     ...(n.kind === 'dir' ? [item(t('open'), () => open(n.id))] : []),
+    item(t('preview'), () => showPreview(n)),
     item(t(mac ? 'showInFinder' : 'showInExplorer'), () => disk.reveal(n.id)),
     item(t('collect'), () => collect(n)));
   m.hidden = false;
   m.style.left = `${Math.min(e.clientX, innerWidth - m.offsetWidth - 4)}px`;
   m.style.top = `${Math.min(e.clientY, innerHeight - m.offsetHeight - 4)}px`;
 }
+
+// ---- Preview ----
+
+let current = null; // the item last pointed at or reached with the keyboard
+let previews = 0;
+const focusedRow = () => (document.activeElement && document.activeElement.node) || null;
+
+/** The mouse is on an item, or left it. Behind an open preview that means nothing. */
+function point(n) { if (!$('preview').open) current = n || focusedRow(); }
+
+async function showPreview(n) {
+  if (!n || !n.path) return;
+  const turn = ++previews;
+  const p = await disk.preview(n.id);
+  if (!p || turn !== previews) return; // Quick Look has it, or the user went on to the next one
+  const none = () => el('p', { className: 'dim', textContent: t('noPreview') });
+  const make = {
+    image: () => el('img', { src: p.url }),
+    picture: () => el('img', { src: p.url }),
+    video: () => el('video', { src: p.url, controls: true, autoplay: true }),
+    audio: () => el('audio', { src: p.url, controls: true, autoplay: true }),
+    text: () => el('pre', { textContent: p.text }),
+    none,
+  }[p.kind];
+  const e = make();
+  e.onerror = () => e.replaceWith(none());
+  $('previewName').textContent = n.name;
+  $('previewInfo').textContent = [
+    formatSize(n.size), ...(n.kind === 'dir' ? [t('files', { n: n.files })] : []),
+    ...(p.modified ? [t('modified', { date: formatDate(p.modified) })] : []),
+  ].join(' · ');
+  $('previewBox').replaceChildren(e);
+  if (!$('preview').open) $('preview').showModal();
+}
+
+const formatDate = (ms) => new Date(ms).toLocaleString(`${document.documentElement.lang}-u-nu-latn`, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Moves through the list with the arrow keys. */
+function step(by) {
+  const rows = [...$('rows').children].filter((li) => li.node);
+  const at = rows.findIndex((li) => current && li.node.id === current.id);
+  const next = rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + by))];
+  if (!next) return;
+  current = next.node;
+  next.focus();
+  if ($('preview').open) showPreview(next.node);
+}
+
+$('preview').onclose = () => { if ($('preview').open) return; previews++; $('previewBox').replaceChildren(); }; // stops a playing video
+$('preview').onclick = (e) => { if (e.target === $('preview')) $('preview').close(); };
+
+// ---- Snapshots and system data (Mac) ----
+
+function openPanel(title, note, canDelete) {
+  $('panelTitle').textContent = title;
+  $('panelNote').textContent = note;
+  $('panelDelete').hidden = !canDelete;
+  $('panelClose').disabled = false;
+  if (!$('panel').open) $('panel').showModal();
+}
+
+function listSnapshots(all, note = t('snapshotsText')) {
+  const own = all.filter((s) => s.stamp);
+  openPanel(t('snapshots'), note, own.length > 0);
+  $('panelList').replaceChildren(...all.map((s) => (s.stamp
+    ? el('label', { className: 'line' }, el('input', { type: 'checkbox', checked: true, value: s.name }), el('span', { textContent: formatDate(s.date) }))
+    : el('p', { className: 'dim', textContent: `${s.name}: ${t('snapshotOther')}` }))));
+  if (!all.length) $('panelList').append(el('p', { textContent: t('snapshotsNone') }));
+  const names = () => [...$('panelList').querySelectorAll('input:checked')].map((i) => i.value);
+  $('panelList').onchange = () => { $('panelDelete').disabled = !names().length; };
+  $('panelDelete').disabled = !own.length;
+  $('panelDelete').onclick = async () => {
+    const chosen = names();
+    working = true;
+    $('panelDelete').disabled = $('panelClose').disabled = true;
+    $('panelNote').textContent = `${t('deleting')} ${t('deletingNote')}`;
+    let r = null;
+    let problem = t('notYetNote');
+    try { r = await disk.deleteSnapshots(chosen); } catch (e) { problem = messageOf(e); } finally { working = false; }
+    if (!r) { $('panel').close(); tell(t('deleteError'), problem); return; }
+    const done = t('snapshotsFreed', { n: chosen.length - r.left.length, size: formatSize(r.freed) });
+    listSnapshots(r.snapshots, r.left.length ? `${done} ${t('problems', { n: r.left.length })}` : done);
+  };
+}
+
+async function showSnapshots() {
+  try { listSnapshots(await disk.snapshots()); } catch (e) { tell(t('snapshots'), messageOf(e)); }
+}
+
+async function showSystemData() {
+  const groups = await disk.systemData();
+  if (!groups) return;
+  openPanel(`${t('systemData')}: ${formatSize(groups.reduce((s, g) => s + g.size, 0))}`, t('systemDataText'), false);
+  const line = (tag, className, name, size) => el(tag, { className }, el('span', { textContent: name }), el('span', { className: 'dim', textContent: formatSize(size) }));
+  $('panelList').replaceChildren(...groups.map((g) => {
+    if (!g.parts.length) {
+      const b = line('div', 'group', t(g.key), g.size);
+      if (g.key !== 'sysUnseen') return b;
+      return el('div', {}, b, el('button', { textContent: t('snapshots'), onclick: showSnapshots }));
+    }
+    return el('details', {}, line('summary', 'group', t(g.key), g.size), ...g.parts.map((p) => {
+      const b = line('button', 'part', p.path, p.size);
+      b.onclick = () => { $('panel').close(); if (p.kind === 'dir') open(p.id); };
+      return b;
+    }));
+  }));
+}
+
+$('panel').addEventListener('cancel', (e) => { if (working) e.preventDefault(); });
+$('panel').addEventListener('close', () => { if (working) $('panel').showModal(); });
 
 // ---- Basket ----
 
@@ -324,6 +441,9 @@ async function run(permanent) {
 $('choose').onclick = async () => { const p = await disk.chooseFolder(); if (p) startScan(p); };
 $('forgetSpeed').onclick = () => { localStorage.removeItem(SPEED); $('forgetSpeed').hidden = true; };
 $('language').onchange = async () => { applyLanguage(await disk.setLanguage($('language').value || null)); showHome(); };
+$('snapshots').onclick = showSnapshots;
+$('systemData').onclick = showSystemData;
+$('panelClose').onclick = () => $('panel').close();
 $('trash').onclick = () => disk.openTrash();
 $('cancelScan').onclick = () => disk.cancelScan();
 $('goHome').onclick = showHome;
@@ -353,7 +473,12 @@ drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (dr
 document.addEventListener('dragend', () => { dragged = null; drop.classList.remove('over'); });
 document.addEventListener('mousedown', (e) => { if (!$('menu').contains(e.target)) $('menu').hidden = true; });
 document.addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]') || $('result').hidden) return;
+  const inPreview = $('preview').open;
+  if (e.key === ' ' && inPreview) { e.preventDefault(); $('preview').close(); return; }
+  if ((document.querySelector('dialog[open]') && !inPreview) || $('result').hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); return; }
+  if (inPreview) return;
+  if (e.key === ' ' && !e.target.closest('button, select, input')) { e.preventDefault(); showPreview(current); return; }
   if (e.key === 'Escape' && !$('menu').hidden) $('menu').hidden = true;
   else if (e.key === 'Escape' || e.key === 'Backspace') goUp();
 });

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src preview: data:; media-src preview:">
 <title>SheepDisk</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -14,6 +14,7 @@
   <div class="line">
     <button id="choose" data-t="chooseFolder"></button>
     <button id="trash" data-t="openBin"></button>
+    <button id="snapshots" data-t="snapshots" hidden></button>
     <button id="forgetSpeed" data-t="forgetSpeed" hidden></button>
     <label id="languageBox"><span data-t="language"></span> <select id="language"></select></label>
   </div>
@@ -32,6 +33,7 @@
     <button id="goHome" data-t="goHome"></button>
     <nav id="crumbs"></nav>
     <span id="free" class="dim"></span>
+    <button id="systemData" data-t="systemData" hidden></button>
     <button id="rescan" data-t="rescan"></button>
   </header>
   <p id="denied" hidden></p>
@@ -76,6 +78,22 @@
   <div class="line end">
     <button id="speedNormal" data-t="speedNormal"></button>
     <button id="speedAdmin" class="main" data-t="speedAdmin"></button>
+  </div>
+</dialog>
+
+<dialog id="preview">
+  <h2 id="previewName" class="cut"></h2>
+  <p id="previewInfo" class="dim"></p>
+  <div id="previewBox"></div>
+</dialog>
+
+<dialog id="panel">
+  <h2 id="panelTitle"></h2>
+  <p id="panelNote" class="dim"></p>
+  <div id="panelList"></div>
+  <div class="line end">
+    <button id="panelClose" data-t="ok"></button>
+    <button id="panelDelete" class="danger" data-t="snapshotsDelete"></button>
   </div>
 </dialog>
 

@@ -209,7 +209,7 @@ test('every language has every text, with the same values in it', () => {
     for (const [key, s] of Object.entries(texts)) {
       assert.ok(s, `${l} ${key}`);
       assert.deepEqual(names(s), names(en[key]), `${l} ${key}`);
-      assert.doesNotMatch(makeT(texts, l)(key, { n: 2, free: 'x', total: 'x', root: 'x', path: 'x', size: 'x', reason: 'x' }), /[{}|]|undefined/, `${l} ${key}`);
+      assert.doesNotMatch(makeT(texts, l)(key, { n: 2, free: 'x', total: 'x', root: 'x', path: 'x', size: 'x', reason: 'x', date: 'x' }), /[{}|]|undefined/, `${l} ${key}`);
     }
   }
   assert.equal(makeT(en, 'en')('files', { n: 1 }), '1 file');
@@ -234,4 +234,34 @@ test('the administrator scanner sends its result over its own connection', { ski
     const out = execFileSync('/usr/bin/osascript', [...lines.flatMap((l) => ['-e', l]), 'prompt', '/bin/echo', "a'b", '$HOME; x']);
     assert.equal(out.toString().trim(), "a'b $HOME; x");
   }
+});
+
+test('system data is sorted into groups, and nothing counts twice', () => {
+  const { breakdown } = require('../src/system-data');
+  const dir = (name, ...children) => {
+    const n = { kind: 'dir', name, children, size: children.reduce((s, c) => s + c.size, 0) };
+    for (const c of children) c.parent = n;
+    return n;
+  };
+  const f = (name, size) => ({ kind: 'file', name, size });
+  const root = dir('/',
+    dir('Users', dir('me',
+      dir('Library', dir('Caches', f('a', 1)), dir('Application Support', dir('MobileSync', f('b', 20)), f('c', 300)), dir('Mail', f('d', 4000)), f('e', 50000)),
+      dir('.npm', f('f', 600000)), dir('Documents', f('g', 7000000)))),
+    dir('System', f('h', 80000000)), dir('private', dir('var', dir('log', f('i', 3)), f('j', 40000))),
+    { kind: 'unseen', name: '', size: 1000 });
+  const sizes = Object.fromEntries(breakdown(root, { swap: 100, startup: 200 }).map((g) => [g.key, g.size]));
+  assert.deepEqual(sizes, { sysHidden: 600000, sysOther: 90000, sysUnseen: 700, sysAppData: 300, sysStartup: 200, sysSwap: 100, sysBackups: 20, sysLogs: 3, sysCaches: 1 });
+});
+
+test('Mac snapshots: finds one, deletes one', { skip: process.platform !== 'darwin' }, async () => {
+  const mac = require('../src/mac-storage');
+  assert.equal(mac.describe('com.apple.os.update-ABC').stamp, null, 'never deletes the ones of macOS itself');
+  const helpers = await mac.helperVolumes();
+  assert.ok(helpers.startup > 0, JSON.stringify(helpers));
+  console.log(require('child_process').execFileSync('tmutil', ['localsnapshot', '/']).toString());
+  const own = (await mac.listSnapshots()).filter((s) => s.stamp);
+  assert.ok(own.length, 'the new snapshot is listed');
+  assert.ok(Math.abs(own.at(-1).date - Date.now()) < 600000, 'the date is right');
+  assert.deepEqual(await mac.deleteSnapshots(own.map((s) => s.name)), [], 'they are gone');
 });

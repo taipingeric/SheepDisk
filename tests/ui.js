@@ -71,6 +71,32 @@ async function main() {
   await js(`open(${at.id})`);
   await until(`view.id === ${at.id}`);
 
+  // Space shows a preview, the arrow keys go on to the next one. macOS has its own window for this.
+  if (process.platform !== 'darwin') {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const show = path.join(demo, 'show');
+    fs.mkdirSync(show);
+    fs.writeFileSync(path.join(show, 'a.png'), Buffer.concat([Buffer.from(png, 'base64'), Buffer.alloc(400000)]));
+    fs.writeFileSync(path.join(show, 'b.txt'), '羊 SheepDisk\n'.repeat(20000));
+    fs.writeFileSync(path.join(show, 'c.bin'), Buffer.alloc(100000));
+    await js(`startScan(${JSON.stringify(show)})`);
+    const key = (keyCode) => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode }); };
+    await js("$('rows').children[0].focus()");
+    key('Space');
+    await until("$('preview').open && $('previewBox').querySelector('img')?.naturalWidth === 1");
+    key('Down');
+    await until("$('previewName').textContent === 'b.txt' && $('previewBox').textContent.startsWith('羊 SheepDisk')");
+    await shot('10-preview');
+    key('Down');
+    await until("$('previewName').textContent === 'c.bin'");
+    key('Space');
+    await until("!$('preview').open && !$('previewBox').children.length");
+    fs.rmSync(show, { recursive: true });
+    await js(`startScan(${JSON.stringify(demo)})`);
+    await js(`open(view.slices[0].id)`);
+    await until('view.trail.length === 2');
+  }
+
   const before = await js('({ size: view.size, victim: view.rows[0], child: view.rows[0] && view.slices[0].children[0] })');
   await js('collect(view.slices[0].children[0])');
   await js('collect(view.rows[0])');
@@ -127,6 +153,26 @@ async function main() {
   await js("disk.setLanguage('ar').then(applyLanguage).then(() => { render(view, false); ask(); })");
   await shot('9-arabic');
   await js("$('no').click(); disk.setLanguage('zh-TW').then(applyLanguage).then(() => { $('clear').click(); render(view, false); })");
+
+  // The Mac panels, with made-up answers so that they can be seen on every system.
+  const fake = (name, fn) => { ipcMain.removeHandler(name); ipcMain.handle(name, fn); };
+  const snap = (stamp, date) => ({ name: `com.apple.TimeMachine.${stamp}.local`, stamp, date });
+  let snaps = [snap('2026-12-28-101500', Date.UTC(2026, 11, 28, 10, 15)), snap('2026-12-29-101500', Date.UTC(2026, 11, 29, 10, 15)), { name: 'com.apple.os.update-1', stamp: null, date: null }];
+  fake('snapshots', () => snaps);
+  fake('deleteSnapshots', (_e, names) => { snaps = snaps.filter((s) => !names.includes(s.name)); return { left: [], freed: 5e9, snapshots: snaps }; });
+  const part = await js('view.rows[0]');
+  fake('systemData', () => [
+    { key: 'sysCaches', size: 9e9, parts: [{ ...part, size: 6e9 }, { ...part, path: '/private/var/folders', size: 3e9 }] },
+    { key: 'sysUnseen', size: 7e9, parts: [] }, { key: 'sysSwap', size: 2e9, parts: [] }]);
+  await js('showSystemData()');
+  await js("$('panelList').querySelector('details').open = true");
+  await shot('11-system-data');
+  await js('showSnapshots()');
+  await shot('12-snapshots');
+  await js("$('panelList').querySelector('input').click(); $('panelDelete').click()");
+  await until("$('panelNote').textContent.includes('已刪除 1 個')");
+  assert.equal(await js("$('panelList').querySelectorAll('input').length"), 1, 'only the chosen one is gone');
+  await js("$('panelClose').click()");
 
   // One small real trip to the recycle bin.
   await js("collect(view.rows.find(r => r.name === 'app.asar'))");

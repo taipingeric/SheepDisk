@@ -29,5 +29,15 @@ for (let i = 0; i < 2; i++) {
 if (mac) {
   const { execFile } = require('child_process');
   const start = (args, answer) => execFile('sudo', [native.program, ...args], answer);
-  native.scanAsAdmin('/', { small: 65536, skip, start }).done.then((r) => console.log(`through the app: ${r.tree.files} files, ${r.denied} folders unreadable`));
+  native.scanAsAdmin('/', { small: 65536, skip, start }).done.then(async (r) => {
+    console.log(`through the app: ${r.tree.files} files, ${r.denied} folders unreadable`);
+    const { Tree } = require('../src/tree');
+    const { space } = require('../src/drives');
+    const s = await space('/');
+    const tree = new Tree(r.tree);
+    console.log(`used ${s.total - s.free}, seen ${r.tree.size}`);
+    if (s.total - s.free > r.tree.size) tree.addUnseen(s.total - s.free - r.tree.size);
+    const helpers = await require('../src/mac-storage').helperVolumes();
+    for (const g of require('../src/system-data').breakdown(tree.root, helpers)) console.log(g.key.padEnd(14), (g.size / 1e9).toFixed(2), 'GB', g.parts.length);
+  });
 }
