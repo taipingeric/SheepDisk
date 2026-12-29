@@ -17,7 +17,7 @@ function diskpart(...lines) {
   fs.writeFileSync(script, lines.join('\r\n'));
   try { run('diskpart', '/s', script); } catch (e) { throw new Error(`diskpart: ${e.stdout}`); } finally { fs.rmSync(script); }
 }
-const make = (p, size) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 'SheepDisk ')); };
+const make = (p, size) => { if (path.dirname(p) !== root) fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 'SheepDisk ')); };
 
 function fill() {
   const sizes = [0, 10, 300, 690, 720, 5000, 9000, 70000];
