@@ -145,11 +145,15 @@ const MAC_SCRIPT = [
   'end run',
 ];
 
+/** Runs a command as administrator. macOS shows `why` and asks for the password. */
+function runAsMacAdmin(why, command, answer) {
+  return execFile('/usr/bin/osascript', [...MAC_SCRIPT.flatMap((line) => ['-e', line]), `SheepDisk: ${why}`, ...command], answer);
+}
+
 /** Starts the scanner as administrator, after the system has asked the user. `answer` gets an error when it could not. */
 function startAsAdmin(args, answer) {
   if (process.platform === 'darwin') {
-    const script = MAC_SCRIPT.flatMap((line) => ['-e', line]);
-    return execFile('/usr/bin/osascript', [...script, `SheepDisk: ${t('speedAdmin')}`, program, ...args], answer);
+    return runAsMacAdmin(t('speedAdmin'), [program, ...args], answer);
   }
   const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const env = { ...process.env, SHEEPSCAN_FILE: program, SHEEPSCAN_ARGS: args.join(' ') };
@@ -215,4 +219,4 @@ function scanAsAdmin(root, { small, skip = [], devices = [], threads = defaultTh
 // Threads mostly wait for the disk, so more than one per core pays off.
 const defaultThreads = () => Math.max(8, Math.min(32, os.cpus().length * 2));
 
-module.exports = { program, scan, scanAsAdmin, tableAccess, adminHelps, MAC_SCRIPT };
+module.exports = { program, scan, scanAsAdmin, tableAccess, adminHelps, runAsMacAdmin, MAC_SCRIPT };
