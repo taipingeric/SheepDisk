@@ -26,8 +26,6 @@ struct ObjectAttributes { length: u32, root: *mut c_void, name: *const UnicodeSt
 extern "system" {
     /// Opens a name inside an open folder, which the usual functions cannot do.
     fn NtOpenFile(file: *mut *mut c_void, access: u32, object: *const ObjectAttributes, status: *mut [usize; 2], share: u32, options: u32) -> i32;
-    /// Asks about a file without opening it. Exists since Windows 10 version 1703.
-    fn NtQueryInformationByName(object: *const ObjectAttributes, status: *mut [usize; 2], buf: *mut c_void, size: u32, class: i32) -> i32;
 }
 
 const FILE_READ_ATTRIBUTES: u32 = 0x80;
@@ -35,7 +33,6 @@ const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const SHARE_ALL: u32 = 0x7;
 const WAIT_DIRECTORY_BACKUP: u32 = 0x20 | 0x1 | 0x4000; // synchronous, only folders, backup semantics
 const FILE_STANDARD_INFO: i32 = 1;
-const FILE_STAT_INFORMATION: i32 = 68;
 const ATTRIBUTES_IN_THE_CLOUD: u32 = 0x1000 | 0x4_0000 | 0x40_0000; // offline, recall on open, recall on access
 const FILE_LIST_DIRECTORY: u32 = 0x1;
 const SYNCHRONIZE: u32 = 0x0010_0000;
@@ -72,37 +69,20 @@ fn is_ntfs(root: &Path) -> bool {
     ok != 0 && std::ffi::OsStr::new("NTFS").encode_wide().chain([0]).eq(system[..5].iter().copied())
 }
 
-/// Calls `f` with the description of a name inside an open folder.
-fn with_name<T>(parent: &File, name: &[u16], f: impl FnOnce(&ObjectAttributes) -> Option<T>) -> Option<T> {
+fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
     let bytes = u16::try_from(name.len() * 2).ok()?;
     let name = UnicodeString { length: bytes, capacity: bytes, text: name.as_ptr() };
     let object = ObjectAttributes {
         length: std::mem::size_of::<ObjectAttributes>() as u32, root: parent.as_raw_handle().cast(), name: &name,
         attributes: 0, security: std::ptr::null(), quality: std::ptr::null(),
     };
-    f(&object)
-}
-
-fn open_nearby(parent: &File, name: &[u16]) -> Option<File> {
     let mut handle = null_mut();
     let mut status = [0usize; 2];
-    with_name(parent, name, |object| {
-        let r = unsafe { NtOpenFile(&mut handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, object, &mut status, SHARE_ALL, WAIT_DIRECTORY_BACKUP) };
-        (r >= 0).then(|| unsafe { File::from_raw_handle(handle.cast()) })
-    })
+    let r = unsafe { NtOpenFile(&mut handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &object, &mut status, SHARE_ALL, WAIT_DIRECTORY_BACKUP) };
+    (r >= 0).then(|| unsafe { File::from_raw_handle(handle.cast()) })
 }
 
-/// The space a file uses, from the file itself instead of its folder.
-fn size_nearby(parent: &File, name: &[u16]) -> Option<u64> {
-    let mut info = [0u64; 9]; // FILE_STAT_INFORMATION, with the allocated size as the sixth value
-    let mut status = [0usize; 2];
-    with_name(parent, name, |object| {
-        let r = unsafe { NtQueryInformationByName(object, &mut status, info.as_mut_ptr().cast(), 72, FILE_STAT_INFORMATION) };
-        (r >= 0).then_some(info[5])
-    })
-}
-
-/// Same, for disks that need the file to be opened.
+/// Asks the file itself for the space it uses.
 fn size_of_file(path: &Path) -> Option<u64> {
     let f = OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
@@ -160,7 +140,7 @@ impl Lister {
                     let name = String::from_utf16_lossy(&wide);
                     // The folder gives 0 for files that Windows compressed with its newer method.
                     if !is_dir && size == 0 && length >= 1024 && attributes & ATTRIBUTES_IN_THE_CLOUD == 0 {
-                        size = size_nearby(file, &wide).or_else(|| size_of_file(&path.join(&name))).map_or(0, |s| s & !511);
+                        size = size_of_file(&path.join(&name)).map_or(0, |s| s & !511);
                     }
                     add(Entry { name, is_dir, size, key: (self.ntfs && !is_dir).then_some((0, id)) });
                 }

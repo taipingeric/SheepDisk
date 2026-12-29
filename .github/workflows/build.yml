@@ -51,7 +51,9 @@ jobs:
           name: screenshots-${{ matrix.name }}
           path: dist/ui-test/*.png
 
+  # Takes minutes and changes nothing, so it only runs when started by hand.
   bench:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
