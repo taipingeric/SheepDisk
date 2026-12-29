@@ -107,5 +107,6 @@
   "stopped": "Arrêté",
   "stoppedNote": "Ce qui est déjà supprimé ne revient pas. Le reste est toujours là.",
   "leftNote": "Le système n’a pas répondu, SheepDisk a donc cessé d’attendre. Il peut encore terminer l’élément en cours. Relancez l’analyse pour voir ce qui reste.",
-  "slow": "Cet élément prend du temps. Les gros dossiers sont plus longs. Le système demande peut-être aussi une autorisation dans une autre fenêtre, peut-être derrière celle-ci."
+  "slow": "Cet élément prend du temps. Les gros dossiers sont plus longs. Le système demande peut-être aussi une autorisation dans une autre fenêtre, peut-être derrière celle-ci.",
+  "freeing": "Libération de l’espace en arrière-plan"
 }

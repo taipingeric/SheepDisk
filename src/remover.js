@@ -3,9 +3,9 @@ const fs = require('./disk-fs').promises;
 const { t } = require('./i18n');
 
 const REASONS = {
-  EBUSY: 'inUse', EPERM: 'noAccessOrInUse', EACCES: 'noAccess', ENOTEMPTY: 'notEmpty',
+  EBUSY: 'inUse', EPERM: 'noAccessOrInUse', EACCES: 'noAccess', ENOTEMPTY: 'notEmpty', EXDEV: 'otherDisk',
 };
-const explain = (e) => (REASONS[e.code] ? t(REASONS[e.code]) : e.message);
+const explain = (e) => (REASONS[e.code] ? t(REASONS[e.code]) : e.message || e.code);
 const problem = (p, reason) => t('problem', { path: p, reason });
 
 /** True only when the system says the path does not exist, not when access fails. */
@@ -74,21 +74,31 @@ async function erase(p, job, isFile = false) {
 
 /**
  * `trash` moves one path to the recycle bin, a folder in one piece. `onFile` hears of every file that is erased.
+ * `takeAway` may take a folder to delete it in the background, and returns whether it did.
+ * `eraseFolder` is a faster way to delete a folder; when it fails, the slow way goes on with the rest.
  * Setting `signal.stopped` ends an erase after the files in hand.
  * Returns the list of problems; empty means success.
  */
-async function remove(p, { permanent, check, trash, onFile = () => {}, signal = {}, atOnce = AT_ONCE }) {
+async function remove(p, { permanent, check, trash, onFile = () => {}, signal = {}, takeAway = null, eraseFolder = null, atOnce = AT_ONCE }) {
   const problems = [];
   const reason = check(p);
   if (reason) return [problem(p, t(reason))];
   let dev;
+  let isFolder;
   try {
-    dev = (await fs.lstat(p)).dev;
+    const st = await fs.lstat(p);
+    dev = st.dev;
+    isFolder = st.isDirectory();
     if (dev !== (await fs.lstat(path.dirname(p))).dev) return [problem(p, t('otherDisk'))];
   } catch (e) {
     return e.code === 'ENOENT' ? [] : [problem(p, explain(e))];
   }
   if (permanent) {
+    if (isFolder && takeAway && await takeAway(p)) return [];
+    if (isFolder && eraseFolder) {
+      try { return (await eraseFolder(p, { onFile, signal })).map((x) => problem(x.path, explain(x))); } catch (e) { console.warn('native erase failed:', e.message); }
+      if (signal.stopped) return [];
+    }
     await erase(p, { problems, dev, onFile, signal, free: atOnce });
     return problems;
   }
@@ -100,4 +110,4 @@ async function remove(p, { permanent, check, trash, onFile = () => {}, signal = 
   return problems;
 }
 
-module.exports = { remove, isGone };
+module.exports = { remove, isGone, explain, problem };

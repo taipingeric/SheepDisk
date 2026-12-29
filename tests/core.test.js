@@ -299,3 +299,90 @@ test('a permanent delete can be stopped, and keeps what is left', async (t) => {
   assert.equal((await run(top)).files, 300 - seen);
   assert.ok(seen >= 20 && seen < 40, String(seen));
 });
+
+const { Eraser, eraseNative } = require('../src/eraser');
+const many = (top, n) => { for (let i = 0; i < n; i++) make(path.join(top, `d${i % 7}`, `e${i % 50}`, `${i}.bin`), 10); };
+
+test('the native eraser removes everything, but not what links point to', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  many(top, 2000);
+  for (let i = 0; i < 500; i++) make(path.join(top, 'flat', `${i} 羊.bin`), 0);
+  make(path.join(root, 'target', 'safe.bin'), 10);
+  fs.symlinkSync(path.join(root, 'target'), path.join(top, 'link'), 'junction');
+  make(path.join(top, 'read only', 'r.bin'), 10);
+  fs.chmodSync(path.join(top, 'read only', 'r.bin'), 0o444);
+  make(path.join(top, ...Array(8).fill('x'.repeat(60)), 'deep.bin'), 10);
+  let last = 0;
+  assert.deepEqual(await eraseNative(top, { onFile: (_p, n) => { last = n; } }), []);
+  assert.ok(!fs.existsSync(top));
+  assert.equal(last, 2503);
+  assert.ok(fs.existsSync(path.join(root, 'target', 'safe.bin')));
+});
+
+test('a folder is out of sight at once, and deleted in the background', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  const list = path.join(root, 'list.json');
+  many(top, 3000);
+  const told = [];
+  const eraser = new Eraser({ list, onProblems: (...x) => told.push(x) });
+  assert.equal(await eraser.take(top, 3000), true);
+  assert.ok(!fs.existsSync(top) && eraser.busy);
+  assert.equal(JSON.parse(fs.readFileSync(list)).length, 1);
+  many(top, 20); // a new folder of the same name is not touched
+  await eraser.idle;
+  assert.deepEqual([told, JSON.parse(fs.readFileSync(list)), fs.readdirSync(root).filter((n) => n.startsWith('.sheepdisk')), fs.existsSync(top)], [[], [], [], true]);
+  assert.equal(await eraser.take(path.join(root, 'nothing here'), 1), false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(list)), []);
+});
+
+test('stopping gives the rest its name back, and a restart goes on', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  const list = path.join(root, 'list.json');
+  many(top, 20000);
+  const told = [];
+  const eraser = new Eraser({ list, onProblems: (...x) => told.push(x) });
+  await eraser.take(top, 20000);
+  eraser.stop();
+  await eraser.idle;
+  assert.deepEqual(told, [[[], true]]);
+  assert.ok((await run(top)).files > 0, 'the rest is back');
+
+  // As if the app had crashed after the rename. Entries that are not ours are ignored.
+  const aside = path.join(root, '.sheepdisk-0123456789abcdef');
+  fs.renameSync(top, aside);
+  fs.writeFileSync(list, JSON.stringify([{ from: top, to: aside, files: 5 }, { from: path.join(root, 'x'), to: path.join(root, 'keep.bin') }, { from: path.join(root, 'x'), to: root }]));
+  const next = new Eraser({ list });
+  next.resume();
+  await next.idle;
+  assert.ok(!fs.existsSync(aside) && !fs.existsSync(top) && fs.existsSync(path.join(root, 'keep.bin')));
+});
+
+test('what cannot be deleted gets its name back', { skip: !native.program || (process.platform !== 'win32' && process.getuid() === 0) }, async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  many(top, 400);
+  let end = () => {};
+  if (process.platform === 'win32') {
+    // A file opened without sharing. Windows then refuses the rename too, so nothing is taken away.
+    const script = `$f = [IO.File]::Open('${path.join(top, 'd0', 'e0', '0.bin')}', 'Open', 'Read', 'None'); 'open'; [Console]::ReadLine()`;
+    const holder = require('child_process').spawn('powershell.exe', ['-NoProfile', '-Command', script], { stdio: ['pipe', 'pipe', 'inherit'] });
+    await new Promise((resolve) => { holder.stdout.once('data', resolve); });
+    end = () => new Promise((resolve) => { holder.on('close', resolve); holder.stdin.end('\n'); });
+  } else {
+    fs.chmodSync(path.join(top, 'd0', 'e0'), 0o555);
+    end = async () => fs.chmodSync(path.join(top, 'd0', 'e0'), 0o755);
+  }
+  const told = [];
+  const eraser = new Eraser({ list: path.join(root, 'list.json'), onProblems: (left) => told.push(...left) });
+  const taken = await eraser.take(top, 400);
+  t.diagnostic(`taken: ${taken}`);
+  await eraser.idle;
+  if (!taken) told.push(...await eraseNative(top));
+  t.diagnostic(JSON.stringify(told.slice(0, 3)));
+  assert.ok(told.length && told.every((x) => x.path.startsWith(path.join(top, 'd0', 'e0')) && /^E(BUSY|PERM|ACCES)$/.test(x.code)));
+  assert.ok(fs.existsSync(path.join(top, 'd0', 'e0', '0.bin')) && !fs.existsSync(path.join(top, 'd1')));
+  await end();
+});

@@ -5,8 +5,9 @@ const fs = require('./disk-fs');
 const { scan } = require('./scanner');
 const { Tree, detach, replace, isInside, isReal, fullPath } = require('./tree');
 const { makeGuard } = require('./guard');
-const { adminHelps } = require('./native-scan');
-const { remove, isGone } = require('./remover');
+const { adminHelps, program } = require('./native-scan');
+const { remove, isGone, explain, problem } = require('./remover');
+const { Eraser, eraseNative } = require('./eraser');
 const { listDrives, space } = require('./drives');
 const i18n = require('./i18n');
 const { preview, serve } = require('./preview');
@@ -16,6 +17,7 @@ const { breakdown } = require('./system-data');
 const { t } = i18n;
 
 const STOP_MS = 3000;
+const MANY_FILES = 300; // folders with fewer files are gone at once anyway
 const HIDDEN_GAP = 100 * 1024 * 1024; // smaller differences are rounding, not hidden files
 
 // Documents, Desktop and so on can be moved to another drive or into OneDrive, so ask the system.
@@ -27,6 +29,7 @@ let win = null;
 let tree = null;
 let running = null;
 let deleting = null; // the running deletion, or null
+let eraser = null; // deletes large folders in the background
 
 function createWindow() {
   win = new BrowserWindow({
@@ -88,8 +91,8 @@ async function removeAll(job, scanned, ids, permanent, viewId) {
       const most = finished + weight(n);
       state.current = p;
       report();
-      const onFile = (file) => { state.done = Math.min(state.done + 1, most); state.current = file; };
-      problems.push(...await remove(p, { permanent, check, trash: (x) => shell.trashItem(x), onFile, signal: job }));
+      const onFile = (file, count) => { state.done = Math.min(count === undefined ? state.done + 1 : most - weight(n) + count, most); state.current = file; };
+      problems.push(...await remove(p, { permanent, check, trash: (x) => shell.trashItem(x), onFile, signal: job, takeAway: n.files < MANY_FILES ? null : (x) => eraser.take(x, n.files), eraseFolder: program && n.files >= MANY_FILES ? eraseNative : null }));
       finished = most;
       if (!job.stopped) state.done = most;
       report();
@@ -104,6 +107,18 @@ async function removeAll(job, scanned, ids, permanent, viewId) {
     }
     return { view: await show(view, scanned), stopped: job.stopped, problems: problems.slice(0, 200), problemCount: problems.length };
   } finally { clearInterval(timer); }
+}
+
+function startEraser() {
+  const tell = (name, value) => { if (win) win.webContents.send(name, value); };
+  eraser = new Eraser({
+    list: path.join(app.getPath('userData'), 'deleting.json'),
+    async onChange(state) { tell('freeing', { ...state, free: tree ? await freeSpace(tree) : null }); },
+    onProblems(left, stopped) {
+      tell('notFreed', { stopped, count: left.length, problems: left.slice(0, 200).map((x) => problem(x.path, explain(x))) });
+    },
+  });
+  eraser.resume();
 }
 
 const api = {
@@ -198,7 +213,7 @@ const api = {
     const job = deleting = { stopped: false, stop: null };
     // One call to the system can hang, for example while Windows waits for an answer. Then we stop waiting for it.
     const left = new Promise((resolve) => {
-      job.stop = () => { job.stopped = true; setTimeout(resolve, STOP_MS, { left: true }); };
+      job.stop = () => { job.stopped = true; if (job.kill) job.kill(); setTimeout(resolve, STOP_MS, { left: true }); };
     });
     try {
       const work = removeAll(job, tree, ids, permanent === true, viewId);
@@ -211,10 +226,17 @@ const api = {
     } finally { deleting = null; }
   },
 
+  freeing: () => eraser.state(),
+  stopFreeing() { eraser.stop(); },
+
   stopRemoving() { if (deleting && deleting.stop) deleting.stop(); },
 };
 
 for (const [name, fn] of Object.entries(api)) ipcMain.handle(name, (_event, ...args) => fn(...args));
+
+// Two copies of the app would work on the same list of folders to delete.
+if (!app.requestSingleInstanceLock()) app.exit();
+app.on('second-instance', () => { if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(() => {
   i18n.start(path.join(app.getPath('userData'), 'settings.json'), app.getPreferredSystemLanguages());
@@ -222,6 +244,7 @@ app.whenReady().then(() => {
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   }
+  startEraser();
   serve((id) => {
     const n = tree && tree.get(id);
     return n && n.kind === 'file' ? fullPath(n) : null;
@@ -229,4 +252,8 @@ app.whenReady().then(() => {
   createWindow();
   app.on('activate', () => { if (!win) createWindow(); });
 });
-app.on('window-all-closed', () => app.quit());
+// Without a window, the app only stays until the folders in work are deleted.
+app.on('window-all-closed', async () => {
+  await eraser.idle;
+  if (!BrowserWindow.getAllWindows().length) app.quit();
+});

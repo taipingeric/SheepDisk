@@ -437,6 +437,28 @@ function ask() {
 const SLOW_MS = 10000;
 let slowTimer = null;
 
+const partOf = (p) => {
+  const part = p.total ? p.done / p.total : 0;
+  const number = (n) => n.toLocaleString(`${document.documentElement.lang}-u-nu-latn`);
+  return { part, text: `${number(p.done)} / ${number(p.total)} · ${Math.floor(part * 100)}%` };
+};
+
+/** Large folders are out of sight at once, and are deleted while the user goes on. */
+function showFreeing(p) {
+  if (p.active && $('freeing').hidden) $('stopFreeing').disabled = false;
+  $('freeing').hidden = !p.active;
+  const { part, text } = partOf(p);
+  $('freeingBar').value = part;
+  $('freeingInfo').textContent = text;
+  if (view && typeof p.free === 'number') $('free').textContent = t('free', { free: formatSize(p.free) });
+}
+
+function showNotFreed(r) {
+  const text = [t(r.stopped ? 'stoppedNote' : 'deleteErrorNote'), ...r.problems].join('\n');
+  if (!document.querySelector('dialog[open]')) tell(r.stopped ? t('stopped') : t('problems', { n: r.count }), text);
+  else $('dialog').addEventListener('close', () => setTimeout(showNotFreed, 0, r), { once: true });
+}
+
 function showDeleting(p) {
   // Without any news for a while, say what the reason may be.
   if (p.current !== $('deletePath').textContent || !p.total) {
@@ -444,11 +466,10 @@ function showDeleting(p) {
     $('deleteSlow').hidden = true;
     slowTimer = setTimeout(() => { $('deleteSlow').hidden = false; }, SLOW_MS);
   }
-  const part = p.total ? p.done / p.total : 0;
-  const number = (n) => n.toLocaleString(`${document.documentElement.lang}-u-nu-latn`);
+  const { part, text } = partOf(p);
   // One item in one piece has no steps in between to show.
   if (p.total > 1 || part) $('deleteBar').value = part; else $('deleteBar').removeAttribute('value');
-  $('deleteInfo').textContent = `${number(p.done)} / ${number(p.total)} · ${Math.floor(part * 100)}%`;
+  $('deleteInfo').textContent = text;
   $('deletePath').textContent = $('deletePath').title = p.current;
 }
 
@@ -496,6 +517,7 @@ $('reveal').onclick = () => disk.reveal(view.id);
 $('collectView').onclick = () => collect(view);
 $('clear').onclick = () => { basket.clear(); renderBasket(); };
 $('ask').onclick = ask;
+$('stopFreeing').onclick = () => { $('stopFreeing').disabled = true; disk.stopFreeing(); };
 $('stop').onclick = () => { $('stop').disabled = true; disk.stopRemoving(); };
 $('no').onclick = () => $('dialog').close();
 $('recycle').onclick = () => run(false);
@@ -530,11 +552,14 @@ document.addEventListener('keydown', (e) => {
 
 disk.onProgress(showProgress);
 disk.onDeleting(showDeleting);
+disk.onFreeing((p) => { if (t) showFreeing(p); });
+disk.onNotFreed((r) => { if (t) showNotFreed(r); });
 disk.platform().then(async (p) => {
   mac = p === 'darwin';
   separator = p === 'win32' ? '\\' : '/';
   const l = await disk.texts();
   applyLanguage(l);
+  showFreeing(await disk.freeing());
   if (!l.asked) await askLanguage(l);
   showHome();
 });

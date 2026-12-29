@@ -193,6 +193,32 @@ async function main() {
   assert.equal(await js("$('panelList').querySelectorAll('input').length"), 1, 'only the chosen one is gone');
   await js("$('panelClose').click()");
 
+  // A large folder is gone from the window at once, and its space comes back in the background.
+  const big = path.join(demo, 'big');
+  for (let i = 0; i < 30000; i++) {
+    if (i % 100 === 0) fs.mkdirSync(path.join(big, `d${i / 100}`), { recursive: true });
+    fs.writeFileSync(path.join(big, `d${Math.floor(i / 100)}`, `${i}.bin`), 'x');
+  }
+  await js("localStorage.setItem('scanSpeed', 'normal')");
+  await js(`startScan(${JSON.stringify(demo)})`);
+  await js("window.freed = []; disk.onFreeing((p) => freed.push({ ...p, shown: !$('freeing').hidden }))");
+  await js("collect([...$('rows').children].find((li) => li.node?.name === 'big').node)");
+  await until('basket.size === 1');
+  await js('ask()');
+  await js("$('erase').click()");
+  await until("!$('erase').disabled");
+  const clicked = performance.now();
+  await js("$('erase').click()");
+  await until("!$('dialog').open");
+  console.log(`30,000 files out of sight after ${Math.round(performance.now() - clicked)} ms`);
+  assert.ok(!fs.existsSync(big) && await js("!view.rows.some((r) => r.name === 'big')"));
+  await until('freed.length && !freed.at(-1).active');
+  assert.ok(await js("freed.some((p) => p.active && p.shown) && $('freeing').hidden"));
+  assert.ok(!fs.readdirSync(demo).some((n) => n.startsWith('.sheepdisk')), 'nothing is left behind');
+  await js("showFreeing({ active: true, done: 84210, total: 226957, free: 5e11 })");
+  await shot('15-freeing');
+  await js('showFreeing({ active: false, done: 0, total: 0 })');
+
   // The system does not answer: the user can stop, and the late answer does no harm.
   const { trashItem } = shell;
   let answer = null;

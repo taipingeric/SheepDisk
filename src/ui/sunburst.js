@@ -27,6 +27,7 @@ function formatPercent(part, whole) {
 
 function titleOf(n) {
   if (n.kind === 'small') return t('small', { n: n.files });
+  if (/^\.sheepdisk-[0-9a-f]{16}$/.test(n.name)) return t('deleting'); // see src/eraser.js
   if (n.kind === 'unseen') return t('unseen');
   if (n.kind === 'rest') return t('rest', { n: n.count });
   return n.name;
