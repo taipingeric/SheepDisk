@@ -1,0 +1,6 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+const calls = ['platform', 'drives', 'chooseFolder', 'scan', 'cancelScan', 'open', 'mayDelete', 'reveal', 'openTrash', 'remove'];
+const disk = Object.fromEntries(calls.map((c) => [c, (...args) => ipcRenderer.invoke(c, ...args)]));
+disk.onProgress = (fn) => { ipcRenderer.on('progress', (_event, p) => fn(p)); };
+contextBridge.exposeInMainWorld('disk', disk);
