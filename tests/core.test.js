@@ -1,0 +1,139 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { scan } = require('../src/scanner');
+const { Tree, detach, replace, fullPath } = require('../src/tree');
+const { makeGuard } = require('../src/guard');
+const { remove, isGone } = require('../src/remover');
+
+const KB = 1024;
+const win = process.platform === 'win32';
+const make = (p, kb) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(kb * KB, 1)); };
+const run = async (p) => (await scan(p).done).tree;
+const find = (n, name) => n.children.find((c) => c.name === name);
+const erase = (p) => remove(p, { permanent: true, check: () => null });
+
+function sample(t) {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sheepdisk-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'tree');
+  make(path.join(root, 'big', 'a.bin'), 1024);
+  make(path.join(root, 'big', 'deep', 'b.bin'), 512);
+  make(path.join(root, 'small', '1.txt'), 4);
+  make(path.join(root, 'small', '2.txt'), 4);
+  make(path.join(root, 'keep.bin'), 256);
+  fs.mkdirSync(path.join(root, 'empty'));
+  make(path.join(dir, 'outside', 'precious.bin'), 2048);
+  fs.symlinkSync(path.join(dir, 'outside'), path.join(root, 'big', 'link'), 'junction');
+  return { dir, root };
+}
+
+test('scan adds up sizes and does not follow links', async (t) => {
+  const { root } = sample(t);
+  const r = await run(root);
+  assert.equal(r.size, (1024 + 512 + 8 + 256) * KB);
+  assert.equal(r.files, 5);
+  assert.equal(r.children[0].name, 'big');
+  assert.equal(find(find(r, 'big'), 'link'), undefined);
+  assert.deepEqual([find(r, 'small').children[0].kind, find(r, 'small').children[0].files], ['small', 2]);
+  assert.equal(fullPath(find(find(r, 'big'), 'a.bin')), path.join(root, 'big', 'a.bin'));
+});
+
+test('scan matches a simple walk of a real folder', async () => {
+  const root = path.join(__dirname, '..', 'node_modules');
+  let files = 0;
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(path.join(d, e.name)); else if (!e.isSymbolicLink()) files++;
+    }
+  })(root);
+  assert.equal((await run(root)).files, files);
+});
+
+test('scan can be cancelled, and reports unreadable folders', async (t) => {
+  const { root } = sample(t);
+  const s = scan(root);
+  s.cancel();
+  assert.equal(await s.done, null);
+  assert.equal((await scan(path.join(root, 'keep.bin')).done).denied, 1);
+});
+
+test('tree totals follow deletions and rescans', async (t) => {
+  const { root } = sample(t);
+  const r = await run(root);
+  const before = r.size;
+  detach(find(find(r, 'big'), 'deep'));
+  assert.equal(r.size, before - 512 * KB);
+  replace(find(r, 'big'), await run(path.join(root, 'big')));
+  assert.deepEqual([r.size, r.files], [before, 5]);
+});
+
+test('view gives slices, rows and the place inside each parent', async (t) => {
+  const { root } = sample(t);
+  const tree = new Tree(await run(root));
+  const top = tree.view(tree.root);
+  assert.equal(top.slices.reduce((s, c) => s + c.size, 0), top.size);
+  const keep = tree.root.children.find((c) => c.name === 'keep.bin');
+  const v = tree.view(find(tree.root, 'big'));
+  assert.equal(v.trail.length, 2);
+  assert.equal(v.trail[0].from, 0);
+  assert.ok(Math.abs(v.trail[0].to - 1536 / 1800) < 1e-9);
+  const id = tree.id(keep);
+  detach(keep);
+  assert.equal(tree.get(id), null, 'removed items can no longer be addressed');
+});
+
+test('permanent delete handles read-only files and leaves link targets alone', async (t) => {
+  const { dir, root } = sample(t);
+  fs.chmodSync(path.join(root, 'big', 'a.bin'), 0o444);
+  assert.deepEqual(await erase(path.join(root, 'big')), []);
+  assert.ok(await isGone(path.join(root, 'big')));
+  assert.ok(fs.existsSync(path.join(dir, 'outside', 'precious.bin')));
+});
+
+test('blocked paths are never passed on to be deleted', async (t) => {
+  const { root } = sample(t);
+  let called = false;
+  const opts = { check: () => 'no', trash: async () => { called = true; } };
+  assert.equal((await remove(root, { ...opts, permanent: false })).length, 1);
+  assert.equal((await remove(root, { ...opts, permanent: true })).length, 1);
+  assert.ok(!called && fs.existsSync(path.join(root, 'keep.bin')));
+});
+
+test('very long paths can be scanned and deleted', async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'long');
+  make(path.join(top, ...Array(8).fill('x'.repeat(60)), 'f.bin'), 100);
+  assert.equal((await run(top)).files, 1);
+  assert.deepEqual(await erase(top), []);
+  assert.ok(await isGone(top));
+});
+
+test('a name ending in a dot never hits its neighbour', { skip: !win }, async (t) => {
+  const { root } = sample(t);
+  const dot = path.join(root, 'dot');
+  fs.mkdirSync(dot);
+  fs.mkdirSync(`\\\\?\\${dot}.`);
+  assert.equal((await remove(`${dot}.`, { permanent: false, check: () => null, trash: async () => assert.fail() })).length, 1);
+  await erase(`${dot}.`);
+  assert.ok(fs.existsSync(dot), 'neighbour survives');
+  if (fs.readdirSync(root).includes('dot.')) fs.rmdirSync(`\\\\?\\${dot}.`);
+});
+
+test('Windows rules', () => {
+  const env = { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', ProgramData: 'C:\\ProgramData' };
+  const links = { 'D:\\win': 'C:\\Windows\\System32' };
+  const check = makeGuard({ platform: 'win32', home: 'C:\\Users\\me', env, exe: 'D:\\App\\SheepDisk.exe', realpath: (p) => links[p] || p });
+  for (const p of ['C:\\', 'C:\\Windows', 'c:\\WINDOWS\\System32', 'C:\\Users', 'C:\\Users\\me', 'C:\\Users\\other', 'C:\\Users\\me\\AppData',
+    'C:\\Program Files', 'C:\\pagefile.sys', 'E:\\$RECYCLE.BIN\\x', 'D:\\App', 'D:\\win', 'relative', 'C:\\Users\\me\\..\\..\\Windows']) assert.ok(check(p), p);
+  for (const p of ['C:\\Windows.old', 'C:\\Users\\me\\Downloads\\a.zip', 'C:\\Users\\me\\AppData\\Local\\Temp', 'D:\\Games', 'C:\\Program Files\\Old']) assert.equal(check(p), null, p);
+});
+
+test('macOS rules', () => {
+  const check = makeGuard({ platform: 'darwin', home: '/Users/me', env: {}, exe: '/Applications/SheepDisk.app/Contents/MacOS/SheepDisk', realpath: (p) => p });
+  for (const p of ['/', '/System/Library', '/usr/bin', '/Users', '/Users/me', '/Users/me/Library', '/Applications', '/Applications/SheepDisk.app',
+    '/Volumes/USB', '/System/Volumes/Data/Users/me', '/private/var']) assert.ok(check(p), p);
+  for (const p of ['/Users/me/Downloads/a.dmg', '/Users/me/Library/Caches', '/Applications/Old.app', '/Volumes/USB/x', '/System/Volumes/Data/Users/me/x']) assert.equal(check(p), null, p);
+});

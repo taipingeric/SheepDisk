@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>SheepDisk</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home" class="screen">
+  <h1>SheepDisk</h1>
+  <p class="dim">選一個硬碟，看看是誰佔了空間。</p>
+  <div id="drives"></div>
+  <div class="line">
+    <button id="choose">選一個資料夾…</button>
+    <button id="trash">打開資源回收筒</button>
+  </div>
+</main>
+
+<main id="busy" class="screen" hidden>
+  <h2 id="busyTitle"></h2>
+  <progress id="busyBar"></progress>
+  <p id="busyInfo"></p>
+  <p id="busyPath" class="dim cut"></p>
+  <button id="cancelScan">取消</button>
+</main>
+
+<main id="result" class="screen" hidden>
+  <header>
+    <button id="goHome">← 硬碟列表</button>
+    <nav id="crumbs"></nav>
+    <span id="free" class="dim"></span>
+    <button id="rescan">重新掃描</button>
+  </header>
+  <p id="denied" hidden></p>
+  <div id="middle">
+    <div id="chartBox"><canvas id="chart"></canvas><div id="tip" hidden><b></b><span></span></div></div>
+    <aside>
+      <h2 id="viewName" class="cut"></h2>
+      <p id="viewInfo" class="dim"></p>
+      <div class="line">
+        <button id="reveal">打開位置</button>
+        <button id="collectView">把這個資料夾放進待刪籃</button>
+      </div>
+      <ul id="rows"></ul>
+    </aside>
+  </div>
+  <footer id="basket">
+    <span id="basketText"></span>
+    <div id="chips"></div>
+    <button id="clear">清掉籃子</button>
+    <button id="ask" class="danger">刪除…</button>
+  </footer>
+</main>
+
+<div id="menu" hidden></div>
+
+<dialog id="dialog">
+  <h2 id="dialogTitle"></h2>
+  <div id="dialogList"></div>
+  <p id="dialogNote" class="dim"></p>
+  <div class="line end">
+    <button id="no">取消</button>
+    <button id="erase" class="danger">永久刪除</button>
+    <button id="recycle" class="main">移到資源回收筒</button>
+  </div>
+</dialog>
+<script src="sunburst.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

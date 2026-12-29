@@ -1,0 +1,73 @@
+{
+  "name": "sheepdisk",
+  "productName": "SheepDisk",
+  "version": "0.1.0",
+  "description": "See which folders fill your disk, and clean them up.",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/core.test.js",
+    "test:ui": "electron tests/ui.js dist/ui-test",
+    "test:packaged": "node tests/packaged.js",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "taipingeric",
+  "build": {
+    "appId": "com.taipingeric.sheepdisk",
+    "files": [
+      "src/**/*"
+    ],
+    "directories": {
+      "output": "dist/installers"
+    },
+    "artifactName": "SheepDisk-${version}-${os}-${arch}.${ext}",
+    "electronLanguages": [
+      "zh-TW",
+      "zh_TW",
+      "en",
+      "en-US"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "linux": {
+      "target": "dir"
+    }
+  }
+}

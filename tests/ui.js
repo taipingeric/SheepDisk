@@ -1,0 +1,93 @@
+// Drives the real window on a made-up folder and saves screenshots.
+// Usage: electron tests/ui.js OUTPUT_DIR
+const { app, BrowserWindow } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+
+const out = path.resolve(process.argv.at(-1));
+const demo = path.join(out, `demo-${process.pid}`);
+app.setPath('userData', path.join(out, 'profile'));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function makeDemo() {
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  const tops = ['影片', '照片', 'Games', 'Downloads', 'Projects', 'Music', 'Backup', 'VMs', 'Docs', 'Misc'];
+  tops.forEach((top, i) => {
+    for (let j = 0; j < 7; j++) for (let k = 0; k < 4; k++) {
+      const dir = path.join(demo, top, `sub${j}`, j % 2 ? '' : `in${k}`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `file${k}.bin`), Buffer.alloc((70 + rnd(900) / (i + 1) / (j + 1)) * 1024, 1));
+    }
+  });
+  // Built as raw bytes under another name: Electron's fs would treat a .asar path as an archive.
+  require('original-fs').writeFileSync(path.join(demo, 'app.asar'), Buffer.alloc(300 * 1024, 1));
+}
+
+async function main() {
+  makeDemo();
+  require('../src/main.js');
+  await app.whenReady();
+  await wait(100);
+  const win = BrowserWindow.getAllWindows()[0];
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const until = async (code) => { for (let i = 0; i < 200; i++) { if (await js(code)) return; await wait(50); } assert.fail(`never true: ${code}`); };
+  const shot = async (name) => { fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); console.log('saved', name); };
+  win.webContents.on('console-message', (e) => { if (e.level === 'error') { console.log('PAGE ERROR', e.message); process.exitCode = 1; } });
+  if (win.webContents.isLoading()) await new Promise((r) => win.webContents.once('did-finish-load', r));
+
+  await until("document.querySelectorAll('.drive').length > 0");
+  await shot('1-home');
+  js(`startScan(${JSON.stringify(demo)})`);
+  await until("!$('result').hidden");
+  await wait(200);
+  assert.ok(await js("view.rows.some(r => r.name === 'app.asar' && r.kind === 'file')"), 'asar is a plain file');
+  await shot('2-chart');
+
+  // Real mouse input on the chart: hover, then click the first slice of the inner ring.
+  const at = await js(`(() => { const b = $('chart').getBoundingClientRect(), s = chart.segs[0], r = (chart.ringAt(1) + chart.ringAt(2)) / 2,
+    a = (s.a0 + s.a1) / 2 * Math.PI * 2; return { x: Math.round(b.left + b.width / 2 + r * Math.sin(a)), y: Math.round(b.top + b.height / 2 - r * Math.cos(a)), id: s.node.id }; })()`);
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y });
+  await until("!$('tip').hidden");
+  await shot('3-hover');
+  for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+  await until(`view.id === ${at.id}`);
+  await wait(120);
+  await shot('4-zooming');
+  await until('!chart.zoom');
+  await shot('5-inside');
+  await js('goUp()');
+  await until('view.trail.length === 1');
+  await js(`open(${at.id})`);
+  await until(`view.id === ${at.id}`);
+
+  const before = await js('({ size: view.size, victim: view.rows[0], child: view.rows[0] && view.slices[0].children[0] })');
+  await js('collect(view.slices[0].children[0])');
+  await js('collect(view.rows[0])');
+  await js('collect(view.slices[0].children[0])');
+  assert.equal(await js('basket.size'), 1, 'parent and child count once');
+  await js('ask()');
+  await shot('6-confirm');
+  await js("$('erase').click()");
+  await wait(200);
+  assert.ok(fs.existsSync(before.victim.path), 'first click only asks again');
+  await js("$('erase').click()");
+  await until("!$('dialog').open");
+  assert.ok(!fs.existsSync(before.victim.path), 'deleted');
+  assert.equal(await js('view.size'), before.size - before.victim.size, 'total went down');
+  await shot('7-after');
+
+  // One small real trip to the recycle bin.
+  await js('goUp()');
+  await until('view.trail.length === 1');
+  await js("collect(view.rows.find(r => r.name === 'app.asar'))");
+  await js('ask()');
+  await js("$('recycle').click()");
+  await until("!$('dialog').open || $('dialogTitle').textContent.includes('沒刪掉')");
+  console.log('recycle:', await js("$('dialog').open ? $('dialogList').textContent : 'ok'"));
+  assert.ok(!require('original-fs').existsSync(path.join(demo, 'app.asar')), 'moved to the recycle bin');
+  console.log('UI PASSED');
+}
+
+main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => app.exit(process.exitCode || 0));

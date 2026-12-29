@@ -1,0 +1,47 @@
+name: Build
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, exe: dist/installers/win-unpacked/SheepDisk.exe }
+          - { os: macos-latest, name: mac, exe: dist/installers/mac-arm64/SheepDisk.app/Contents/MacOS/SheepDisk }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:ui
+        timeout-minutes: 5
+      - run: npm run dist
+      - run: npm run test:packaged -- ${{ matrix.exe }}
+        timeout-minutes: 5
+      - name: Check the Mac signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 dist/installers/mac*/SheepDisk.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SheepDisk-${{ matrix.name }}
+          path: |
+            dist/installers/*.exe
+            dist/installers/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: dist/ui-test/*.png
