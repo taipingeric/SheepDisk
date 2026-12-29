@@ -30,6 +30,8 @@ async function main() {
       await time(`cold x${threads}`, () => native.scan(root, { ...options, threads }));
     }
   }
+  // Windows cannot forget, so only the first scan after a start is cold.
+  if (process.env.JS_FIRST) await time('js first', () => scanInJs(root));
   await time('warm up', () => native.scan(root, options));
   const js = [];
   const fast = [];
