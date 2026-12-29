@@ -9,12 +9,13 @@ const native = require('../src/native-scan');
 
 const LETTER = 'S';
 const root = `${LETTER}:\\`;
-const image = path.join(os.tmpdir(), `sheepdisk-${process.pid}.vhdx`);
+const temp = fs.realpathSync.native(os.tmpdir()); // diskpart does not take short names like RUNNER~1
+const image = path.join(temp, `sheepdisk-${process.pid}.vhdx`);
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'] });
 function diskpart(...lines) {
-  const script = path.join(os.tmpdir(), `sheepdisk-${process.pid}.txt`);
+  const script = path.join(temp, `sheepdisk-${process.pid}.txt`);
   fs.writeFileSync(script, lines.join('\r\n'));
-  try { run('diskpart', '/s', script); } finally { fs.rmSync(script); }
+  try { run('diskpart', '/s', script); } catch (e) { throw new Error(`diskpart: ${e.stdout}`); } finally { fs.rmSync(script); }
 }
 const make = (p, size) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size, 'SheepDisk ')); };
 
