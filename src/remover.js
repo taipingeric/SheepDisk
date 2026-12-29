@@ -14,16 +14,17 @@ async function isGone(p) {
 }
 
 /** Deletes for good, but never crosses into another disk mounted inside. Keeps going after a failure. Links are removed without touching their target. */
-async function erase(p, problems, dev) {
+async function erase(p, problems, dev, onFile) {
   try {
     const st = await fs.lstat(p);
     if (st.dev !== dev) { problems.push(problem(p, t('otherDisk'))); return; }
     if (st.isDirectory()) {
       const before = problems.length;
-      for (const name of await fs.readdir(p)) await erase(path.join(p, name), problems, dev);
+      for (const name of await fs.readdir(p)) await erase(path.join(p, name), problems, dev, onFile);
       if (problems.length === before) await fs.rmdir(p);
       return;
     }
+    onFile(p);
     try {
       await fs.unlink(p);
     } catch (e) {
@@ -40,8 +41,11 @@ async function erase(p, problems, dev) {
   }
 }
 
-/** `trash` moves one path to the recycle bin. Returns the list of problems; empty means success. */
-async function remove(p, { permanent, check, trash }) {
+/**
+ * `trash` moves one path to the recycle bin, a folder in one piece. `onFile` hears of every file that is erased.
+ * Returns the list of problems; empty means success.
+ */
+async function remove(p, { permanent, check, trash, onFile = () => {} }) {
   const problems = [];
   const reason = check(p);
   if (reason) return [problem(p, t(reason))];
@@ -53,7 +57,7 @@ async function remove(p, { permanent, check, trash }) {
     return e.code === 'ENOENT' ? [] : [problem(p, explain(e))];
   }
   if (permanent) {
-    await erase(p, problems, dev);
+    await erase(p, problems, dev, onFile);
     return problems;
   }
   // The Windows shell drops trailing dots and spaces, so "a." would remove its neighbour "a".

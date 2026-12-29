@@ -277,3 +277,13 @@ test('Mac snapshots: finds one, deletes one', { skip: process.platform !== 'darw
     t.diagnostic(`needs administrator rights: ${spawnSync('sudo', ['-n', cmd, ...args], { encoding: 'utf8' }).stderr}`);
   }), [], 'they are gone');
 });
+
+test('permanent delete tells about every file', async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  for (let i = 0; i < 30; i++) make(path.join(top, `d${i % 3}`, `${i}.bin`), 10);
+  const seen = [];
+  assert.deepEqual(await remove(top, { permanent: true, check: () => null, onFile: (p) => seen.push(p) }), []);
+  assert.equal(new Set(seen).size, 30);
+  assert.ok(seen.every((p) => p.startsWith(top) && p.endsWith('.bin')));
+});

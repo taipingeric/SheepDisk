@@ -408,6 +408,7 @@ function fillDialog(title, list, note, buttons) {
   $('dialogTitle').textContent = title;
   $('dialogList').textContent = list;
   $('dialogNote').textContent = note;
+  $('deleting').hidden = !working;
   for (const id of ['no', 'erase', 'recycle']) $(id).hidden = !buttons.includes(id);
   if (!$('dialog').open) $('dialog').showModal();
 }
@@ -433,8 +434,18 @@ function ask() {
   $('no').focus();
 }
 
+function showDeleting(p) {
+  const part = p.total ? p.done / p.total : 0;
+  const number = (n) => n.toLocaleString(`${document.documentElement.lang}-u-nu-latn`);
+  // One item in one piece has no steps in between to show.
+  if (p.total > 1 || part) $('deleteBar').value = part; else $('deleteBar').removeAttribute('value');
+  $('deleteInfo').textContent = `${number(p.done)} / ${number(p.total)} · ${Math.floor(part * 100)}%`;
+  $('deletePath').textContent = $('deletePath').title = p.current;
+}
+
 async function run(permanent) {
   working = true;
+  showDeleting({ done: 0, total: 0, current: '' });
   fillDialog(t('deleting'), '', t('deletingNote'), []);
   let r;
   try {
@@ -500,6 +511,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 disk.onProgress(showProgress);
+disk.onDeleting(showDeleting);
 disk.platform().then(async (p) => {
   mac = p === 'darwin';
   separator = p === 'win32' ? '\\' : '/';

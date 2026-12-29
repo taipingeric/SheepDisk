@@ -62,6 +62,7 @@ dialog[open] { display: flex; flex-direction: column; gap: 12px; }
 dialog:focus { outline: none; }
 dialog::backdrop { background: #000000b0; }
 #dialogList { overflow: auto; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#deleting { display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums; } #deletePath { font-size: 12px; min-height: 1.5em; unicode-bidi: plaintext; }
 #dialogNote { white-space: pre-line; }
 #languages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #languages button[aria-pressed=true] { background: #1b64be; }

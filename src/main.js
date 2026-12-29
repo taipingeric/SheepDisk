@@ -160,13 +160,26 @@ const api = {
   async remove(ids, permanent, viewId) {
     if (deleting || !tree) return null;
     deleting = true;
+    let timer = null;
     try {
       const problems = [];
       let view = tree.get(viewId) || tree.root;
       const items = ids.map((id) => tree.get(id)).filter((n) => n && isReal(n) && n !== tree.root);
+      // The recycle bin takes a folder in one piece, so there only whole items can be counted.
+      const weight = (n) => (permanent === true ? n.files : 1);
+      const state = { done: 0, total: items.reduce((s, n) => s + weight(n), 0), current: '' };
+      const report = () => { if (win) win.webContents.send('deleting', state); };
+      timer = setInterval(report, 100);
+      let finished = 0;
       for (const n of items) {
         const p = fullPath(n);
-        problems.push(...await remove(p, { permanent: permanent === true, check, trash: (x) => shell.trashItem(x) }));
+        const most = finished + weight(n);
+        state.current = p;
+        report();
+        const onFile = (file) => { state.done = Math.min(state.done + 1, most); state.current = file; };
+        problems.push(...await remove(p, { permanent: permanent === true, check, trash: (x) => shell.trashItem(x), onFile }));
+        finished = state.done = most;
+        report();
         if (await isGone(p)) {
           if (isInside(view, n)) view = n.parent;
           detach(n);
@@ -178,6 +191,7 @@ const api = {
       }
       return { view: await show(view), problems: problems.slice(0, 200), problemCount: problems.length };
     } finally {
+      clearInterval(timer);
       deleting = false;
     }
   },

@@ -116,8 +116,12 @@ async function main() {
   await wait(200);
   assert.ok(fs.existsSync(before.victim.path), 'a double click only asks again');
   await until("!$('erase').disabled");
+  await js("window.told = []; disk.onDeleting((p) => told.push({ ...p, bar: $('deleteBar').value, shown: !$('deleting').hidden, path: $('deletePath').textContent }))");
   await js("$('erase').click()");
   await until("!$('dialog').open");
+  const told = await js('told');
+  assert.ok(told.length >= 2 && told.every((p) => p.shown && p.path === p.current && p.current.startsWith(before.victim.path)), JSON.stringify(told));
+  assert.deepEqual([told[0].done, told.at(-1).done, told.at(-1).bar], [0, before.victim.files, 1], 'the bar runs to the end');
   assert.ok(!fs.existsSync(before.victim.path), 'deleted');
   assert.equal(await js('view.size'), before.size - before.victim.size, 'total went down');
   await shot('7-after');
@@ -172,6 +176,9 @@ async function main() {
   fake('systemData', () => [
     { key: 'sysCaches', size: 9e9, parts: [{ ...part, size: 6e9 }, { ...part, path: '/private/var/folders', size: 3e9 }] },
     { key: 'sysUnseen', size: 7e9, parts: [] }, { key: 'sysSwap', size: 2e9, parts: [] }]);
+  await js("working = true; fillDialog(t('deleting'), '', t('deletingNote'), []); showDeleting({ done: 12345, total: 48210, current: view.rows[0].path + '/node_modules/example/index.js' })");
+  await shot('14-deleting');
+  await js("working = false; $('dialog').close()");
   await js('showSystemData()');
   await js("$('panelList').querySelector('details').open = true");
   await shot('11-system-data');
