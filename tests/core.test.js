@@ -3,7 +3,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { scan } = require('../src/scanner');
+const { scan, scanInJs } = require('../src/scanner');
+const native = require('../src/native-scan');
 const { Tree, detach, replace, fullPath } = require('../src/tree');
 const { makeGuard } = require('../src/guard');
 const { remove, isGone } = require('../src/remover');
@@ -60,6 +61,34 @@ test('a file with several names is counted once', async (t) => {
   const r = await run(root);
   assert.equal(r.size, (1024 + 512 + 8 + 256) * KB);
   assert.equal(r.files, 7);
+});
+
+/** Everything the app shows about a tree, in an order that does not depend on the scanner. */
+function flat(n, at = '') {
+  const own = `${at}/${n.name} ${n.kind} ${n.size} ${n.files} ${!!n.denied}`;
+  return [own, ...(n.children || []).flatMap((c) => flat(c, `${at}/${n.name}`))].sort();
+}
+
+test('the native scanner gives the same tree as the JavaScript one', { skip: !native.program && !process.env.CI }, async (t) => {
+  const { root } = sample(t);
+  make(path.join(root, '名字 \u{1F411}', '檔案.bin'), 100);
+  const options = { small: 64 * KB, skip: [], devices: [] };
+  for (const dir of [root, path.join(__dirname, '..', 'node_modules')]) {
+    const [a, b] = [await native.scan(dir, options).done, await scanInJs(dir).done];
+    assert.deepEqual(flat(a.tree), flat(b.tree));
+    assert.equal(a.denied, b.denied);
+    for (const c of a.tree.children) assert.equal(c.parent, a.tree);
+  }
+});
+
+test('the native scanner counts a file with several names once', { skip: !native.program }, async (t) => {
+  const { root } = sample(t);
+  for (const dir of ['x', 'y']) {
+    fs.mkdirSync(path.join(root, dir));
+    fs.linkSync(path.join(root, 'big', 'a.bin'), path.join(root, dir, 'a.bin'));
+  }
+  const a = (await native.scan(root, { small: 64 * KB, skip: [path.join(root, 'small')], devices: [] }).done).tree;
+  assert.deepEqual([a.size, a.files], [(1024 + 512 + 256) * KB, 5]);
 });
 
 test('scan can be cancelled, and reports unreadable folders', async (t) => {

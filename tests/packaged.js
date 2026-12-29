@@ -24,11 +24,15 @@ async function findPage() {
 }
 
 async function main() {
+  const contents = process.platform === 'darwin' ? path.join(path.dirname(exe), '..', 'Resources') : path.join(path.dirname(exe), 'resources');
+  assert.ok(fs.readdirSync(path.join(contents, 'bin')).some((f) => f.startsWith('sheepscan')), 'the native scanner is included');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sheepdisk-'));
   const target = path.join(dir, 'tree');
   fs.mkdirSync(path.join(target, 'sub'), { recursive: true });
   fs.writeFileSync(path.join(target, 'sub', 'a.bin'), Buffer.alloc(1024 * 1024, 1));
-  const app = spawn(exe, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${path.join(dir, 'profile')}`, ...extra], { stdio: 'inherit' });
+  const app = spawn(exe, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${path.join(dir, 'profile')}`, ...extra], { stdio: ['ignore', 'inherit', 'pipe'] });
+  let errors = '';
+  app.stderr.on('data', (d) => { errors += d; process.stderr.write(d); });
   try {
     const socket = new WebSocket(await findPage());
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
@@ -37,6 +41,7 @@ async function main() {
     socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
     const reply = await Promise.race([answer, wait(30000).then(() => { throw new Error('the scan never finished'); })]);
     assert.deepEqual(reply.result.result.value, { files: 1, name: 'sub' }, JSON.stringify(reply));
+    assert.ok(!errors.includes('native scan failed'), 'the native scanner works');
     console.log('PACKAGED APP PASSED');
   } finally {
     app.kill();

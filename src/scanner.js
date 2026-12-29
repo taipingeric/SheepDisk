@@ -2,6 +2,7 @@ const { Worker } = require('worker_threads');
 const os = require('os');
 const path = require('path');
 const fs = require('./disk-fs');
+const native = require('./native-scan');
 
 // Smaller files are summed per folder, which keeps memory low on disks with millions of files.
 const SMALL_FILE = 64 * 1024;
@@ -21,15 +22,34 @@ function devicesOf(root) {
   return pair.includes(own) ? pair : [own];
 }
 
+const skipFor = (root) => (process.platform === 'darwin' ? MAC_SKIP.filter((p) => p !== root) : []);
+
 /**
  * Adds up the disk space used below `root`.
  * Returns { done, cancel, progress }. `done` resolves to { tree, denied }, or null if cancelled.
+ * Uses the fast native scanner, or plain JavaScript when that one is missing or fails.
  */
-function scan(root, { threads = Math.max(2, Math.min(8, os.cpus().length)) } = {}) {
+function scan(root) {
+  let job = null;
+  let cancelled = false;
+  const run = async () => {
+    if (native.program) {
+      job = native.scan(root, { small: SMALL_FILE, skip: skipFor(root), devices: devicesOf(root) || [] });
+      try { return await job.done; } catch (e) { console.warn('native scan failed:', e.message); }
+      if (cancelled) return null;
+    }
+    job = scanInJs(root);
+    return job.done;
+  };
+  const done = run();
+  return { done, get progress() { return job.progress; }, cancel() { cancelled = true; job.cancel(); } };
+}
+
+function scanInJs(root, { threads = Math.max(2, Math.min(8, os.cpus().length)) } = {}) {
   const tree = { kind: 'dir', name: root, size: 0, files: 0, children: [], parent: null };
   const progress = { bytes: 0, files: 0, denied: 0, current: root };
   const queue = [{ node: tree, path: root }];
-  const skip = process.platform === 'darwin' ? MAC_SKIP.filter((p) => p !== root) : [];
+  const skip = skipFor(root);
   const devices = devicesOf(root);
   const seen = new Set(); // files with several names that were counted already
   const workers = [];
@@ -121,4 +141,4 @@ function total(node) {
   node.children.sort(bySize);
 }
 
-module.exports = { scan, bySize };
+module.exports = { scan, scanInJs, bySize };
