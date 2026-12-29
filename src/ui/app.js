@@ -307,13 +307,28 @@ function listSnapshots(all, note = t('snapshotsText')) {
   const own = all.filter((s) => s.stamp);
   openPanel(t('snapshots'), note, own.length > 0);
   $('panelList').replaceChildren(...all.map((s) => (s.stamp
-    ? el('label', { className: 'line' }, el('input', { type: 'checkbox', checked: true, value: s.name }), el('span', { textContent: formatDate(s.date) }))
+    ? el('label', { className: 'line' }, el('input', { type: 'checkbox', value: s.name }), el('span', { textContent: formatDate(s.date) }))
     : el('p', { className: 'dim', textContent: `${s.name}: ${t('snapshotOther')}` }))));
   if (!all.length) $('panelList').append(el('p', { textContent: t('snapshotsNone') }));
   const names = () => [...$('panelList').querySelectorAll('input:checked')].map((i) => i.value);
-  $('panelList').onchange = () => { $('panelDelete').disabled = !names().length; };
-  $('panelDelete').disabled = !own.length;
+  let sure = false;
+  const reset = () => {
+    sure = false;
+    $('panelDelete').textContent = t('snapshotsDelete');
+    $('panelDelete').disabled = !names().length;
+  };
+  $('panelList').onchange = reset;
+  reset();
   $('panelDelete').onclick = async () => {
+    if (!sure) {
+      sure = true;
+      $('panelDelete').textContent = t('eraseAgain');
+      // A double click must not count as the confirmation.
+      $('panelDelete').disabled = true;
+      setTimeout(() => { if (sure) $('panelDelete').disabled = false; }, 1000);
+      return;
+    }
+    sure = false;
     const chosen = names();
     working = true;
     $('panelDelete').disabled = $('panelClose').disabled = true;

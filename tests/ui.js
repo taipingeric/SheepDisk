@@ -169,7 +169,11 @@ async function main() {
   await shot('11-system-data');
   await js('showSnapshots()');
   await shot('12-snapshots');
+  assert.ok(await js("$('panelDelete').disabled"), 'nothing is chosen at first');
   await js("$('panelList').querySelector('input').click(); $('panelDelete').click()");
+  await until("!$('panelDelete').disabled");
+  assert.equal(snaps.length, 3, 'the first click only asks again');
+  await js("$('panelDelete').click()");
   await until("$('panelNote').textContent.includes('已刪除 1 個')");
   assert.equal(await js("$('panelList').querySelectorAll('input').length"), 1, 'only the chosen one is gone');
   await js("$('panelClose').click()");
