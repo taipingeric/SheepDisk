@@ -26,6 +26,10 @@ jobs:
       - run: npm ci
       - run: npm run build:native
       - run: npm test
+      - name: Compare the file table with the folders
+        if: runner.os == 'Windows'
+        run: node tests/table.js
+        timeout-minutes: 5
       - run: npm run test:ui
         timeout-minutes: 5
       - run: npm run dist
@@ -75,3 +79,21 @@ jobs:
           SHEEPSCAN_TIMING: 1
           JS_FIRST: ${{ matrix.js_first }}
       - run: node tests/diff.js "${{ matrix.folder }}"
+
+  rights:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm run build:native
+      - run: node tests/rights.js
+        env:
+          SHEEPSCAN_TIMING: 1

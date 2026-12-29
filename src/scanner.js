@@ -27,12 +27,18 @@ const skipFor = (root) => (process.platform === 'darwin' ? MAC_SKIP.filter((p) =
 /**
  * Adds up the disk space used below `root`.
  * Returns { done, cancel, progress }. `done` resolves to { tree, denied }, or null if cancelled.
+ * With `admin`, the scanner asks Windows for administrator rights, and goes on without when refused.
  * Uses the fast native scanner, or plain JavaScript when that one is missing or fails.
  */
-function scan(root) {
+function scan(root, { admin = false } = {}) {
   let job = null;
   let cancelled = false;
   const run = async () => {
+    if (admin && native.program) {
+      job = native.scanAsAdmin(root, { small: SMALL_FILE });
+      try { return await job.done; } catch (e) { console.warn('scan as administrator failed:', e.message); }
+      if (cancelled) return null;
+    }
     if (native.program) {
       job = native.scan(root, { small: SMALL_FILE, skip: skipFor(root), devices: devicesOf(root) || [] });
       try { return await job.done; } catch (e) { console.warn('native scan failed:', e.message); }

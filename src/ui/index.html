@@ -14,6 +14,7 @@
   <div class="line">
     <button id="choose">選一個資料夾…</button>
     <button id="trash">打開資源回收筒</button>
+    <button id="forgetSpeed" hidden>重新選擇掃描方式</button>
   </div>
 </main>
 
@@ -63,6 +64,17 @@
     <button id="no">取消</button>
     <button id="erase" class="danger">永久刪除</button>
     <button id="recycle" class="main">移到資源回收筒</button>
+  </div>
+</dialog>
+
+<dialog id="speed">
+  <h2>要用系統管理員權限加快掃描嗎？</h2>
+  <p>可以直接讀硬碟的檔案總表，不用一個一個打開資料夾，所以快很多，也看得到平常沒有權限看的資料夾。</p>
+  <p class="dim">Windows 會再問你一次。只有這次掃描會用到這個權限，刪除東西時不會。</p>
+  <label><input type="checkbox" id="speedKeep"> 記住我的選擇</label>
+  <div class="line end">
+    <button id="speedNormal">一般掃描</button>
+    <button id="speedAdmin" class="main">用系統管理員權限掃描</button>
   </div>
 </dialog>
 <script src="sunburst.js"></script>

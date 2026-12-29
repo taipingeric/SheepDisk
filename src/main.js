@@ -5,6 +5,7 @@ const fs = require('./disk-fs');
 const { scan } = require('./scanner');
 const { Tree, detach, replace, isInside, isReal, fullPath } = require('./tree');
 const { makeGuard } = require('./guard');
+const { tableAccess } = require('./native-scan');
 const { remove, isGone } = require('./remover');
 const { listDrives, space } = require('./drives');
 
@@ -40,7 +41,7 @@ async function freeSpace() {
 
 async function show(node) { return { ...tree.view(node), free: await freeSpace() }; }
 
-async function runScan(job, target) {
+async function runScan(job, target, admin) {
   let root = path.resolve(String(target));
   try { root = fs.realpathSync.native(root); } catch { /* checked below */ }
   try { await fs.promises.stat(root); } catch (e) {
@@ -50,14 +51,14 @@ async function runScan(job, target) {
   const isDrive = path.parse(root).root === root;
   const used = isDrive ? await space(root).then((s) => s.total - s.free, () => 0) : 0;
   if (job.cancelled) return null;
-  const inner = job.inner = scan(root);
+  const inner = job.inner = scan(root, { admin });
   const timer = setInterval(() => { if (win) win.webContents.send('progress', { ...inner.progress, used, root }); }, 100);
   try {
     const result = await inner.done;
     if (!result || job.cancelled) return null;
     tree = new Tree(result.tree);
     if (used - result.tree.size > HIDDEN_GAP) tree.addUnseen(used - result.tree.size);
-    return { view: await show(tree.root), denied: result.denied };
+    return { view: await show(tree.root), denied: result.denied, refused: admin && result.method !== 'table' };
   } finally {
     clearInterval(timer);
   }
@@ -72,13 +73,16 @@ const api = {
     return r.canceled ? null : r.filePaths[0];
   },
 
-  async scan(target) {
+  /** Whether a scan of this folder would be faster as administrator. */
+  asksForAdmin: async (target) => (await tableAccess(path.resolve(String(target)))) === 'admin',
+
+  async scan(target, admin) {
     // A new tree would give the ids still waiting to be deleted another meaning.
     if (deleting) throw new Error('還在刪除東西，請等它做完再掃描。');
     if (running) running.cancel();
     const job = running = { cancelled: false, inner: null, cancel() { this.cancelled = true; if (this.inner) this.inner.cancel(); } };
     tree = null;
-    try { return await runScan(job, target); } finally { if (running === job) running = null; }
+    try { return await runScan(job, target, admin === true); } finally { if (running === job) running = null; }
   },
 
   cancelScan() { if (running) running.cancel(); },

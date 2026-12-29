@@ -31,6 +31,7 @@ async function showHome() {
   basket.clear();
   view = null;
   screen('home');
+  $('forgetSpeed').hidden = !localStorage.getItem(SPEED);
   const list = await disk.drives();
   $('drives').replaceChildren(...list.map((d) => {
     const used = 1 - d.free / d.total;
@@ -51,13 +52,35 @@ function showProgress(p) {
   $('busyPath').textContent = p.current;
 }
 
+const SPEED = 'scanSpeed'; // 'admin' or 'normal' once the user wants the choice remembered
+
+/** Resolves to true (as administrator), false (normal) or null (the user closed the question). */
+function askSpeed() {
+  const d = $('speed');
+  $('speedKeep').checked = false;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((resolve) => {
+    d.onclose = () => {
+      if (d.returnValue && $('speedKeep').checked) localStorage.setItem(SPEED, d.returnValue);
+      resolve(d.returnValue ? d.returnValue === 'admin' : null);
+    };
+  });
+}
+
 async function startScan(path) {
+  let admin = false;
+  if (await disk.asksForAdmin(path)) {
+    const kept = localStorage.getItem(SPEED);
+    admin = kept ? kept === 'admin' : await askSpeed();
+    if (admin === null) return;
+  }
   basket.clear();
   showProgress({ root: path, used: 0, bytes: 0, files: 0, current: '' });
   screen('busy');
   let r;
   try {
-    r = await disk.scan(path);
+    r = await disk.scan(path, admin);
   } catch (e) {
     await showHome();
     tell('掃描失敗', messageOf(e));
@@ -65,10 +88,10 @@ async function startScan(path) {
   }
   if (!r) { showHome(); return; }
   rootPath = path;
-  $('denied').hidden = !r.denied;
-  $('denied').textContent = `有 ${r.denied.toLocaleString()} 個資料夾沒有權限看，大小沒算進去。` + (mac
+  $('denied').hidden = !r.denied && !r.refused;
+  $('denied').textContent = (r.refused ? '沒有取得系統管理員權限，所以用一般方式掃描。' : '') + (!r.denied ? '' : `有 ${r.denied.toLocaleString()} 個資料夾沒有權限看，大小沒算進去。` + (mac
     ? '想看的話：系統設定 → 隱私權與安全性 → 完全取用磁碟，打開 SheepDisk。'
-    : '想看的話：關掉程式，按右鍵選「以系統管理員身分執行」。');
+    : '想看的話：掃描整個硬碟，並選「用系統管理員權限掃描」。'));
   screen('result');
   render(r.view, false);
 }
@@ -260,6 +283,9 @@ async function run(permanent) {
 // ---- Wiring ----
 
 $('choose').onclick = async () => { const p = await disk.chooseFolder(); if (p) startScan(p); };
+$('forgetSpeed').onclick = () => { localStorage.removeItem(SPEED); $('forgetSpeed').hidden = true; };
+$('speedNormal').onclick = () => $('speed').close('normal');
+$('speedAdmin').onclick = () => $('speed').close('admin');
 $('trash').onclick = () => disk.openTrash();
 $('cancelScan').onclick = () => disk.cancelScan();
 $('goHome').onclick = showHome;
@@ -289,7 +315,7 @@ drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (dr
 document.addEventListener('dragend', () => { dragged = null; drop.classList.remove('over'); });
 document.addEventListener('mousedown', (e) => { if (!$('menu').contains(e.target)) $('menu').hidden = true; });
 document.addEventListener('keydown', (e) => {
-  if ($('dialog').open || $('result').hidden) return;
+  if ($('dialog').open || $('speed').open || $('result').hidden) return;
   if (e.key === 'Escape' && !$('menu').hidden) $('menu').hidden = true;
   else if (e.key === 'Escape' || e.key === 'Backspace') goUp();
 });

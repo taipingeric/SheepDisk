@@ -1,5 +1,7 @@
 // Runs the native scanner (native/) and turns its output into the tree the app uses.
-const { spawn } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const crypto = require('crypto');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const fs = require('./disk-fs');
@@ -41,6 +43,7 @@ class Parser {
   frame(b, at) {
     if (at >= b.length) return -1;
     if (b[at] === 84) { this.inTree = true; return at + 1; } // T
+    if (b[at] === 77) { this.progress.method = 'table'; return at + 1; } // M
     if (b[at] !== 80) throw new Error('unexpected output'); // P
     if (at + 29 > b.length) return -1;
     const end = at + 29 + b.readUInt32LE(at + 25);
@@ -87,10 +90,12 @@ class Parser {
   }
 }
 
+const newProgress = (root) => ({ bytes: 0, files: 0, denied: 0, current: root, method: 'folders' });
+
 /** Same result as scan() in scanner.js. `done` rejects when the scanner cannot run or breaks off. */
-function scan(root, { small, skip, devices, threads = defaultThreads() }) {
-  const progress = { bytes: 0, files: 0, denied: 0, current: root };
-  const args = [root, '--small', small, '--threads', threads, ...skip.flatMap((p) => ['--skip', p]), ...devices.flatMap((d) => ['--device', d])];
+function scan(root, { small, skip, devices, threads = defaultThreads(), method = 'auto' }) {
+  const progress = newProgress(root);
+  const args = [root, '--small', small, '--threads', threads, '--method', method, ...skip.flatMap((p) => ['--skip', p]), ...devices.flatMap((d) => ['--device', d])];
   let child = null;
   let cancelled = false;
   const done = new Promise((resolve, reject) => {
@@ -103,7 +108,7 @@ function scan(root, { small, skip, devices, threads = defaultThreads() }) {
     });
     child.on('close', (code) => {
       if (cancelled) resolve(null);
-      else if (parser.ended) resolve({ tree: parser.tree, denied: progress.denied });
+      else if (parser.ended) resolve({ tree: parser.tree, denied: progress.denied, method: progress.method });
       else reject(new Error(`it stopped with code ${code}`));
     });
   });
@@ -111,6 +116,64 @@ function scan(root, { small, skip, devices, threads = defaultThreads() }) {
 }
 
 // Threads mostly wait for the disk, so more than one per core pays off.
+/** Whether the file table of a disk can be read: 'yes', 'admin' (only as administrator) or 'no'. */
+function tableAccess(root) {
+  if (process.platform !== 'win32' || !program || !DISK.test(root)) return Promise.resolve('no');
+  return new Promise((resolve) => {
+    execFile(program, ['--can-read-table', root], { windowsHide: true, timeout: 5000 }, (e) => resolve(!e ? 'yes' : e.code === 1 ? 'admin' : 'no'));
+  });
+}
+
+const DISK = /^[A-Z]:\\$/i;
+const CONNECT_MS = 30000;
+
+/**
+ * Like scan(), but only the scanner gets administrator rights. Windows asks the user first.
+ * `done` rejects when the user refuses.
+ */
+function scanAsAdmin(root, { small, threads = defaultThreads() }) {
+  const progress = newProgress(root);
+  let stop = () => {};
+  let cancelled = false;
+  const done = new Promise((resolve, reject) => {
+    if (!DISK.test(root)) throw new Error('only whole disks can be scanned as administrator');
+    // A program with other rights cannot share our standard output, so it writes to a named pipe.
+    const pipe = `\\\\.\\pipe\\sheepdisk-${crypto.randomBytes(16).toString('hex')}`;
+    const parser = new Parser(root, progress);
+    let socket = null;
+    let timer = null;
+    const server = net.createServer((s) => {
+      clearTimeout(timer);
+      server.close(); // one connection is all it takes
+      socket = s;
+      s.on('data', (chunk) => { try { parser.push(chunk); } catch (e) { finish(e); } });
+      s.on('error', () => {});
+      s.on('close', () => finish(parser.ended ? null : new Error('it broke off')));
+    });
+    function finish(error) {
+      clearTimeout(timer);
+      server.close();
+      if (socket) socket.destroy();
+      if (cancelled) resolve(null);
+      else if (error) reject(error);
+      else resolve({ tree: parser.tree, denied: progress.denied, method: progress.method });
+    }
+    stop = finish;
+    server.on('error', finish);
+    server.listen(pipe, () => {
+      // The values travel in the environment, so nothing in them can be read as a command.
+      const command = 'Start-Process -FilePath $env:SHEEPSCAN_FILE -ArgumentList $env:SHEEPSCAN_ARGS -Verb RunAs -WindowStyle Hidden -ErrorAction Stop';
+      const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const env = { ...process.env, SHEEPSCAN_FILE: program, SHEEPSCAN_ARGS: `${root} --small ${small} --threads ${threads} --pipe ${pipe}` };
+      execFile(shell, ['-NoProfile', '-NonInteractive', '-Command', command], { env, windowsHide: true }, (e) => {
+        if (e) finish(new Error('no administrator rights'));
+        else if (!socket) timer = setTimeout(() => finish(new Error('it did not start')), CONNECT_MS);
+      });
+    });
+  });
+  return { done, progress, cancel() { cancelled = true; stop(); } };
+}
+
 const defaultThreads = () => Math.max(8, Math.min(32, os.cpus().length * 2));
 
-module.exports = { program, scan };
+module.exports = { program, scan, scanAsAdmin, tableAccess };

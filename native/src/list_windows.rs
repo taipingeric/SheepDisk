@@ -57,6 +57,29 @@ pub fn prepare(root: &mut PathBuf) {
     };
 }
 
+fn disk_name(root: &Path) -> Option<String> {
+    let text = root.to_str()?.strip_prefix(r"\\?\")?;
+    let letter = text.strip_suffix(r":\").filter(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_alphabetic())?;
+    Some(format!(r"\\.\{letter}:"))
+}
+
+/// Whether `root` is a whole disk that has a file table.
+pub fn has_table(root: &Path) -> bool { disk_name(root).is_some() && is_ntfs(root) }
+
+/// The whole disk for reading, if `root` is one and Windows allows it.
+pub fn open_disk(root: &Path) -> Option<File> {
+    let name = disk_name(root)?;
+    let disk = File::open(&name).ok()?;
+    // Recent changes may only be in memory. This writes them out and nothing else.
+    if let Ok(f) = OpenOptions::new().read(true).write(true).open(&name) { let _ = f.sync_all(); }
+    Some(disk)
+}
+
+pub fn open_pipe(name: &Path) -> io::Result<File> {
+    const SECURITY_IDENTIFICATION: u32 = 0x1_0000; // the other side must not act with our rights
+    OpenOptions::new().write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(name)
+}
+
 fn open(dir: &Path) -> io::Result<File> {
     OpenOptions::new().access_mode(FILE_LIST_DIRECTORY | SYNCHRONIZE).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)
 }

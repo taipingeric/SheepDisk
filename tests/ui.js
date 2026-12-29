@@ -1,6 +1,6 @@
 // Drives the real window on a made-up folder and saves screenshots.
 // Usage: electron tests/ui.js OUTPUT_DIR
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -89,6 +89,23 @@ async function main() {
   await js("$('no').click()");
   js(`startScan(${JSON.stringify(demo)})`);
   await until("!$('result').hidden");
+
+  // The question about administrator rights. The demo folder is no disk, so the scan goes on without.
+  ipcMain.removeHandler('asksForAdmin');
+  ipcMain.handle('asksForAdmin', () => true);
+  await js("localStorage.removeItem('scanSpeed')");
+  js(`startScan(${JSON.stringify(demo)})`);
+  await until("$('speed').open");
+  await shot('8-speed');
+  await js("$('speed').close()");
+  assert.ok(await js("!$('result').hidden"), 'closing the question starts nothing');
+  js(`startScan(${JSON.stringify(demo)})`);
+  await until("$('speed').open");
+  await js("$('speedKeep').checked = true; $('speedAdmin').click()");
+  await until("!$('result').hidden && !$('denied').hidden");
+  await js("startScan(rootPath)");
+  assert.ok(await js("!$('speed').open"), 'the choice is remembered');
+  await js("localStorage.removeItem('scanSpeed')");
 
   // One small real trip to the recycle bin.
   await js("collect(view.rows.find(r => r.name === 'app.asar'))");
