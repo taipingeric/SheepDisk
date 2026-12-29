@@ -10,10 +10,11 @@
 
 ## 開發
 
-需要 Node.js 22.12 以上。
+需要 Node.js 22.12 以上，以及 [Rust](https://rustup.rs)（用來編譯快速掃描程式；沒有的話會改用比較慢的 JavaScript 掃描）。
 
 ```
 npm install
+npm run build:native  # 編譯快速掃描程式
 npm start          # 打開程式
 npm test           # 測試掃描、刪除和保護規則
 npm run test:ui    # 操作真的視窗，截圖存在 dist/ui-test

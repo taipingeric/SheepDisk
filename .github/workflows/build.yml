@@ -24,6 +24,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm run build:native
       - run: npm test
       - run: npm run test:ui
         timeout-minutes: 5
@@ -49,3 +50,28 @@ jobs:
         with:
           name: screenshots-${{ matrix.name }}
           path: dist/ui-test/*.png
+
+  # Takes minutes and changes nothing, so it only runs when started by hand.
+  bench:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, folder: 'C:\Program Files' }
+          - { os: windows-latest, folder: 'C:\hostedtoolcache' }
+          - { os: windows-latest, folder: 'C:\hostedtoolcache', js_first: 1 }
+          - { os: macos-latest, folder: /Library }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm run build:native
+      - run: npm run bench -- "${{ matrix.folder }}" 1,2,4,8,16,32
+        env:
+          SHEEPSCAN_TIMING: 1
+          JS_FIRST: ${{ matrix.js_first }}
+      - run: node tests/diff.js "${{ matrix.folder }}"
