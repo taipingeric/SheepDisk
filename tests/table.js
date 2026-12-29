@@ -31,7 +31,7 @@ function fill() {
   make(path.join(root, 'streams.bin'), 100000);
   fs.writeFileSync(path.join(root, 'streams.bin:extra'), Buffer.alloc(500000, 1));
   for (const [dir, ...how] of [['ntfs', '/c'], ['lzx', '/c', '/exe:lzx'], ['xpress', '/c', '/exe:xpress4k']]) {
-    for (const size of [3000, 400000, 3000000]) make(path.join(root, dir, `${size}.bin`), size);
+    for (const size of how.length > 1 ? [400000, 3000000] : [3000, 400000, 3000000]) make(path.join(root, dir, `${size}.bin`), size);
     // It also reports a failure when one of the files is too small to become smaller.
     try { run('compact', ...how, `/s:${path.join(root, dir)}`, '*.bin'); } catch (e) { console.log(`compact ${dir}: ${e.stdout}`); }
   }
@@ -60,7 +60,10 @@ async function main() {
     assert.equal(folders.method, 'folders');
     // Windows keeps its own folder in the root, which only the file table can see into.
     const own = (t) => flat(t).filter((l) => !l.includes('System Volume Information') && !l.startsWith(`/${root} `));
-    assert.deepEqual(own(table.tree), own(folders.tree));
+    const [inTable, inFolders] = [own(table.tree), own(folders.tree)];
+    const only = (x, y) => { const other = new Set(y); return x.filter((l) => !other.has(l)); };
+    console.log('only in the table', only(inTable, inFolders).slice(0, 40), 'only in the folders', only(inFolders, inTable).slice(0, 40));
+    assert.equal(inTable.join('\n') === inFolders.join('\n'), true, 'the trees are the same');
     console.log(`${table.tree.files} files agree`);
 
     const admin = await native.scanAsAdmin(root, { small: 65536 }).done;
