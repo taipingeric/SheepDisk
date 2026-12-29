@@ -108,5 +108,10 @@
   "stoppedNote": "What was already deleted stays deleted. The rest is still there.",
   "leftNote": "The system did not answer, so SheepDisk stopped waiting. It may still finish the item it was working on. Scan again to see what is left.",
   "slow": "This item is taking a long time. Large folders need longer. The system may also be asking for permission in another window, perhaps behind this one.",
-  "freeing": "Freeing space in the background"
+  "freeing": "Freeing space in the background",
+  "unfinishedTitle": "The last deletion was not finished",
+  "unfinishedText": "SheepDisk was closed before it was done. These files are still there. Do you want to delete them permanently?",
+  "moreFiles": "…and {n|more file|more files}",
+  "continueDeleting": "Continue deleting",
+  "putBack": "Keep the files"
 }

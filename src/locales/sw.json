@@ -108,5 +108,10 @@
   "stoppedNote": "Vilivyokwisha kufutwa havirudi. Vingine bado vipo.",
   "leftNote": "Mfumo haukujibu, kwa hiyo SheepDisk imeacha kusubiri. Huenda bado ukamaliza kipengee kilichokuwa kinashughulikiwa. Changanua tena ili uone kilichobaki.",
   "slow": "Kipengee hiki kinachukua muda mrefu. Folda kubwa zinahitaji muda zaidi. Huenda pia mfumo unaomba ruhusa kwenye dirisha lingine, labda nyuma ya hili.",
-  "freeing": "Nafasi inafunguliwa chinichini"
+  "freeing": "Nafasi inafunguliwa chinichini",
+  "unfinishedTitle": "Ufutaji wa mwisho haukukamilika",
+  "unfinishedText": "SheepDisk ilifungwa kabla ya kumaliza. Faili hizi bado zipo. Ungependa kuzifuta kabisa?",
+  "moreFiles": "…na faili {n} zaidi",
+  "continueDeleting": "Endelea kufuta",
+  "putBack": "Hifadhi faili"
 }

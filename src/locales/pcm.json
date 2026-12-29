@@ -108,5 +108,10 @@
   "stoppedNote": "Wetin don delete no go come back. The rest still dey.",
   "leftNote": "The system no answer, so SheepDisk no wait again. E fit still finish the thing wey e dey work on. Scan again make you see wetin remain.",
   "slow": "This one dey take time. Big folders need more time. The system fit dey ask for permission for another window too, maybe behind this one.",
-  "freeing": "E dey free space for background"
+  "freeing": "E dey free space for background",
+  "unfinishedTitle": "The last delete no finish",
+  "unfinishedText": "SheepDisk close before e finish. These files still dey. You wan delete them forever?",
+  "moreFiles": "…and {n} more files",
+  "continueDeleting": "Continue to delete",
+  "putBack": "Keep the files"
 }

@@ -337,7 +337,7 @@ test('a folder is out of sight at once, and deleted in the background', { skip: 
   assert.deepEqual(JSON.parse(fs.readFileSync(list)), []);
 });
 
-test('stopping gives the rest its name back, and a restart goes on', { skip: !native.program }, async (t) => {
+test('stopping gives the rest its name back, and a restart asks first', { skip: !native.program }, async (t) => {
   const { root } = sample(t);
   const top = path.join(root, 'many');
   const list = path.join(root, 'list.json');
@@ -354,8 +354,24 @@ test('stopping gives the rest its name back, and a restart goes on', { skip: !na
   const aside = path.join(root, '.sheepdisk-0123456789abcdef');
   fs.renameSync(top, aside);
   fs.writeFileSync(list, JSON.stringify([{ from: top, to: aside, files: 5 }, { from: path.join(root, 'x'), to: path.join(root, 'keep.bin') }, { from: path.join(root, 'x'), to: root }]));
-  const next = new Eraser({ list });
-  next.resume();
+  const count = (await run(aside)).files;
+  let next = new Eraser({ list });
+  next.load();
+  const [left, ...others] = await next.leftOver();
+  assert.deepEqual([left.folder, left.files, others.length], [top, count, 0]);
+  assert.ok(left.names.length && left.names.every((n) => n.startsWith(top + path.sep)));
+  assert.equal((await run(aside)).files, count, 'nothing is deleted before the user decides');
+  await next.decide(false);
+  assert.equal((await run(top)).files, count, 'put back');
+  assert.deepEqual(JSON.parse(fs.readFileSync(list)), []);
+
+  fs.renameSync(top, aside);
+  fs.writeFileSync(list, JSON.stringify([{ from: top, to: aside, files: 5 }, { from: path.join(root, 'usb', 'a'), to: path.join(root, 'usb', path.basename(aside)), files: 1 }]));
+  next = new Eraser({ list });
+  next.load();
+  next.update();
+  assert.equal(JSON.parse(fs.readFileSync(list)).length, 2, 'closing the app again forgets nothing, not even on a disk that is not connected');
+  await next.decide(true);
   await next.idle;
   assert.ok(!fs.existsSync(aside) && !fs.existsSync(top) && fs.existsSync(path.join(root, 'keep.bin')));
 });

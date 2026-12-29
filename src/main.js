@@ -118,7 +118,7 @@ function startEraser() {
       tell('notFreed', { stopped, count: left.length, problems: left.slice(0, 200).map((x) => problem(x.path, explain(x))) });
     },
   });
-  eraser.resume();
+  eraser.load();
 }
 
 const api = {
@@ -227,6 +227,11 @@ const api = {
   },
 
   freeing: () => eraser.state(),
+
+  /** What a run that was cut short did not delete. Nothing happens to it before the user decides. */
+  leftOver: () => eraser.leftOver(),
+  decideLeftOver: (goOn) => eraser.decide(goOn === true),
+
   stopFreeing() { eraser.stop(); },
 
   stopRemoving() { if (deleting && deleting.stop) deleting.stop(); },

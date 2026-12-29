@@ -28,6 +28,15 @@ function makeDemo() {
 
 async function main() {
   makeDemo();
+  // As if the app had been closed by force in the middle of a deletion.
+  const cut = path.join(out, `cut-${process.pid}`);
+  const aside = path.join(out, '.sheepdisk-0123456789abcdef');
+  for (let i = 0; i < 150; i++) {
+    fs.mkdirSync(path.join(aside, `d${i % 5}`), { recursive: true });
+    fs.writeFileSync(path.join(aside, `d${i % 5}`, `${i}.bin`), Buffer.alloc(9000, 1));
+  }
+  fs.mkdirSync(path.join(out, 'profile'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'profile', 'deleting.json'), JSON.stringify([{ from: cut, to: aside, files: 400 }]));
   require('../src/main.js');
   await app.whenReady();
   await wait(100);
@@ -44,6 +53,15 @@ async function main() {
   await js("[...$('languages').children].find((b) => b.lang === 'zh-TW').click()");
   await until("document.documentElement.lang === 'zh-TW'");
   await js("$('languageDone').click()");
+  await until("$('unfinished').open");
+  assert.equal(await js("$('unfinishedList').querySelector('b').textContent"), cut);
+  assert.match(await js("$('unfinishedList').textContent"), /150 個檔案.*還有 50 個檔案/s);
+  await shot('16-unfinished');
+  assert.ok(fs.existsSync(aside), 'nothing is deleted before the answer');
+  await js("$('putBack').click()");
+  await until("!$('home').hidden && document.querySelectorAll('.drive').length > 0");
+  assert.ok(fs.existsSync(path.join(cut, 'd0', '0.bin')) && !fs.existsSync(aside), 'the files are back');
+  fs.rmSync(cut, { recursive: true });
   await until("document.querySelectorAll('.drive').length > 0");
   await shot('1-home');
   assert.equal((await js('disk.texts()')).asked, true, 'the language is remembered');

@@ -108,5 +108,10 @@
   "stoppedNote": "Lo que ya se eliminó no vuelve. El resto sigue ahí.",
   "leftNote": "El sistema no respondió, así que SheepDisk dejó de esperar. Es posible que aún termine el elemento en curso. Escanea de nuevo para ver qué queda.",
   "slow": "Este elemento está tardando mucho. Las carpetas grandes necesitan más tiempo. El sistema también puede estar pidiendo permiso en otra ventana, quizá detrás de esta.",
-  "freeing": "Liberando espacio en segundo plano"
+  "freeing": "Liberando espacio en segundo plano",
+  "unfinishedTitle": "La última eliminación no terminó",
+  "unfinishedText": "SheepDisk se cerró antes de acabar. Estos archivos siguen ahí. ¿Quieres eliminarlos para siempre?",
+  "moreFiles": "…y {n|archivo más|archivos más}",
+  "continueDeleting": "Seguir eliminando",
+  "putBack": "Conservar los archivos"
 }

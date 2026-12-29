@@ -108,5 +108,10 @@
   "stoppedNote": "Was schon gelöscht ist, kommt nicht zurück. Der Rest ist noch da.",
   "leftNote": "Das System hat nicht geantwortet, daher wartet SheepDisk nicht länger. Das aktuelle Element kann noch fertig gelöscht werden. Scannen Sie erneut, um zu sehen, was übrig ist.",
   "slow": "Dieses Element dauert lange. Große Ordner brauchen mehr Zeit. Vielleicht fragt das System auch in einem anderen Fenster nach Erlaubnis, möglicherweise hinter diesem.",
-  "freeing": "Speicherplatz wird im Hintergrund freigegeben"
+  "freeing": "Speicherplatz wird im Hintergrund freigegeben",
+  "unfinishedTitle": "Das letzte Löschen wurde nicht beendet",
+  "unfinishedText": "SheepDisk wurde vorher geschlossen. Diese Dateien sind noch da. Möchten Sie sie endgültig löschen?",
+  "moreFiles": "…und {n|weitere Datei|weitere Dateien}",
+  "continueDeleting": "Weiter löschen",
+  "putBack": "Dateien behalten"
 }

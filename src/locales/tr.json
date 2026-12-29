@@ -108,5 +108,10 @@
   "stoppedNote": "Silinenler geri gelmez. Geri kalanı yerinde duruyor.",
   "leftNote": "Sistem yanıt vermedi, bu yüzden SheepDisk beklemeyi bıraktı. Üzerinde çalışılan öğe yine de tamamlanabilir. Ne kaldığını görmek için yeniden tarayın.",
   "slow": "Bu öğe uzun sürüyor. Büyük klasörler daha çok zaman ister. Sistem başka bir pencerede, belki bunun arkasında, izin istiyor da olabilir.",
-  "freeing": "Arka planda yer açılıyor"
+  "freeing": "Arka planda yer açılıyor",
+  "unfinishedTitle": "Son silme tamamlanmadı",
+  "unfinishedText": "SheepDisk bitmeden kapatıldı. Bu dosyalar hâlâ duruyor. Kalıcı olarak silinsin mi?",
+  "moreFiles": "…ve {n} dosya daha",
+  "continueDeleting": "Silmeye devam et",
+  "putBack": "Dosyaları tut"
 }

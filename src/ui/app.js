@@ -62,6 +62,30 @@ async function askLanguage(l) {
   applyLanguage(await disk.setLanguage(choice));
 }
 
+/** After the app was closed by force in the middle of a deletion: shows what is left and lets the user decide. */
+async function askUnfinished() {
+  const all = await disk.leftOver();
+  if (!all.length) return;
+  $('unfinishedList').replaceChildren(...all.map((f) => el('div', {},
+    el('b', { textContent: f.folder }),
+    el('p', { className: 'dim', textContent: `${t('files', { n: f.files })} · ${formatSize(f.size)}` }),
+    ...f.names.map((n) => el('p', { textContent: n })),
+    ...(f.files > f.names.length ? [el('p', { className: 'dim', textContent: t('moreFiles', { n: f.files - f.names.length }) })] : []))));
+  const d = $('unfinished');
+  const goOn = await new Promise((resolve) => {
+    let decided = false;
+    const answer = (value) => { decided = true; d.close(); resolve(value); };
+    $('putBack').onclick = () => answer(false);
+    $('continueDeleting').onclick = () => answer(true);
+    d.oncancel = (e) => e.preventDefault();
+    d.onclose = () => { if (!decided) d.showModal(); };
+    d.showModal();
+    $('putBack').focus();
+  });
+  const otherNames = await disk.decideLeftOver(goOn);
+  if (otherNames.length) tell(t('putBack'), otherNames.join('\n'));
+}
+
 // ---- Drives ----
 
 async function showHome() {
@@ -561,5 +585,6 @@ disk.platform().then(async (p) => {
   applyLanguage(l);
   showFreeing(await disk.freeing());
   if (!l.asked) await askLanguage(l);
+  await askUnfinished();
   showHome();
 });

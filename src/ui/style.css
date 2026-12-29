@@ -84,3 +84,5 @@ summary.group::before { content: '+'; width: 1ch; } summary.group span:first-chi
 .part { background: none; font-size: 13px; padding-inline-start: 28px; } .part span:first-child { overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
 #freeing { position: fixed; z-index: 4; inset-inline-start: 16px; bottom: 76px; width: 340px; padding: 12px 14px; background: #2c2c2cf2; border: 1px solid #555; border-radius: 10px; display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums; }
 #freeing .line { justify-content: space-between; align-items: center; } #freeingInfo { font-size: 12px; }
+#unfinished { width: 640px; } #unfinishedList { overflow: auto; max-height: 40vh; display: flex; flex-direction: column; gap: 14px; font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+#unfinishedList b { font-size: 14px; } #unfinishedList :is(b, p) { unicode-bidi: plaintext; }

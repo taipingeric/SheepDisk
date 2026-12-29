@@ -108,5 +108,10 @@
   "stoppedNote": "Yang sudah dihapus tidak kembali. Sisanya masih ada.",
   "leftNote": "Sistem tidak menjawab, jadi SheepDisk berhenti menunggu. Item yang sedang dikerjakan mungkin masih akan selesai. Pindai lagi untuk melihat sisanya.",
   "slow": "Item ini butuh waktu lama. Folder besar perlu waktu lebih. Sistem mungkin juga meminta izin di jendela lain, mungkin di belakang jendela ini.",
-  "freeing": "Mengosongkan ruang di latar belakang"
+  "freeing": "Mengosongkan ruang di latar belakang",
+  "unfinishedTitle": "Penghapusan terakhir belum selesai",
+  "unfinishedText": "SheepDisk ditutup sebelum selesai. File berikut masih ada. Hapus secara permanen?",
+  "moreFiles": "…dan {n} file lagi",
+  "continueDeleting": "Lanjutkan menghapus",
+  "putBack": "Simpan file"
 }
