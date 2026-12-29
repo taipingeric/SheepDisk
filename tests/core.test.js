@@ -52,6 +52,16 @@ test('scan matches a simple walk of a real folder', async () => {
   assert.equal((await run(root)).files, files);
 });
 
+test('a file with several names is counted once', async (t) => {
+  const { root } = sample(t);
+  fs.mkdirSync(path.join(root, 'twin'));
+  fs.linkSync(path.join(root, 'big', 'a.bin'), path.join(root, 'twin', 'a.bin'));
+  fs.linkSync(path.join(root, 'small', '1.txt'), path.join(root, 'twin', '1.txt'));
+  const r = await run(root);
+  assert.equal(r.size, (1024 + 512 + 8 + 256) * KB);
+  assert.equal(r.files, 7);
+});
+
 test('scan can be cancelled, and reports unreadable folders', async (t) => {
   const { root } = sample(t);
   const s = scan(root);
@@ -93,6 +103,22 @@ test('permanent delete handles read-only files and leaves link targets alone', a
   assert.ok(fs.existsSync(path.join(dir, 'outside', 'precious.bin')));
 });
 
+test('a failed delete leaves file permissions alone', { skip: win || process.getuid() === 0 }, async (t) => {
+  const { root } = sample(t);
+  const dir = path.join(root, 'small');
+  const file = path.join(dir, '1.txt');
+  fs.chmodSync(file, 0o600);
+  // A folder locked in Finder refuses with EPERM, a read-only one with EACCES.
+  const lock = (on) => (process.platform === 'darwin'
+    ? require('child_process').execFileSync('chflags', [on ? 'uchg' : 'nouchg', dir])
+    : fs.chmodSync(dir, on ? 0o555 : 0o755));
+  lock(true);
+  const problems = await erase(dir);
+  lock(false);
+  assert.equal(problems.length, 2);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
 test('blocked paths are never passed on to be deleted', async (t) => {
   const { root } = sample(t);
   let called = false;
@@ -125,15 +151,18 @@ test('a name ending in a dot never hits its neighbour', { skip: !win }, async (t
 test('Windows rules', () => {
   const env = { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', ProgramData: 'C:\\ProgramData' };
   const links = { 'D:\\win': 'C:\\Windows\\System32' };
-  const check = makeGuard({ platform: 'win32', home: 'C:\\Users\\me', env, exe: 'D:\\App\\SheepDisk.exe', realpath: (p) => links[p] || p });
+  const check = makeGuard({ platform: 'win32', home: 'C:\\Users\\me', env, personal: ['D:\\My\\Documents', null], exe: 'D:\\App\\SheepDisk.exe', realpath: (p) => links[p] || p });
   for (const p of ['C:\\', 'C:\\Windows', 'c:\\WINDOWS\\System32', 'C:\\Users', 'C:\\Users\\me', 'C:\\Users\\other', 'C:\\Users\\me\\AppData',
-    'C:\\Program Files', 'C:\\pagefile.sys', 'E:\\$RECYCLE.BIN\\x', 'D:\\App', 'D:\\win', 'relative', 'C:\\Users\\me\\..\\..\\Windows']) assert.ok(check(p), p);
-  for (const p of ['C:\\Windows.old', 'C:\\Users\\me\\Downloads\\a.zip', 'C:\\Users\\me\\AppData\\Local\\Temp', 'D:\\Games', 'C:\\Program Files\\Old']) assert.equal(check(p), null, p);
+    'C:\\Program Files', 'C:\\Program Files\\Common Files\\x', 'C:\\ProgramData\\Microsoft', 'C:\\Users\\other\\Documents', 'C:\\Users\\other\\AppData\\Local',
+    'D:\\My', 'D:\\My\\Documents', 'C:\\pagefile.sys', 'E:\\$RECYCLE.BIN\\x', 'D:\\App', 'D:\\win', 'relative', 'C:\\Users\\me\\..\\..\\Windows']) assert.ok(check(p), p);
+  for (const p of ['C:\\Windows.old', 'C:\\Users\\me\\Downloads\\a.zip', 'C:\\Users\\me\\AppData\\Local\\Temp', 'D:\\Games', 'C:\\Program Files\\Old', 'C:\\Users\\other\\Documents\\x', 'D:\\My\\Documents\\x']) assert.equal(check(p), null, p);
 });
 
 test('macOS rules', () => {
   const check = makeGuard({ platform: 'darwin', home: '/Users/me', env: {}, exe: '/Applications/SheepDisk.app/Contents/MacOS/SheepDisk', realpath: (p) => p });
   for (const p of ['/', '/System/Library', '/usr/bin', '/Users', '/Users/me', '/Users/me/Library', '/Applications', '/Applications/SheepDisk.app',
+    '/Users/me/Library/Keychains', '/Users/me/Library/Keychains/login.keychain-db', '/Users/you/Documents', '/Library/Keychains/System.keychain',
+    '/Users/me/Library/Mobile Documents/com~apple~CloudDocs',
     '/Volumes/USB', '/System/Volumes/Data/Users/me', '/private/var']) assert.ok(check(p), p);
-  for (const p of ['/Users/me/Downloads/a.dmg', '/Users/me/Library/Caches', '/Applications/Old.app', '/Volumes/USB/x', '/System/Volumes/Data/Users/me/x']) assert.equal(check(p), null, p);
+  for (const p of ['/Users/me/Downloads/a.dmg', '/Users/me/Library/Caches', '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/x', '/Applications/Old.app', '/Volumes/USB/x', '/System/Volumes/Data/Users/me/x']) assert.equal(check(p), null, p);
 });

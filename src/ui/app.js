@@ -7,6 +7,10 @@ let mac = false;
 let separator = '/';
 let eraseArmed = false;
 let working = false;
+let armTimer = null;
+
+// Electron puts its own English text in front of errors from the main process.
+const messageOf = (e) => e.message.replace(/^Error invoking remote method '\w+': (Error: )?/, '');
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -56,7 +60,7 @@ async function startScan(path) {
     r = await disk.scan(path);
   } catch (e) {
     await showHome();
-    tell('掃描失敗', e.message);
+    tell('掃描失敗', messageOf(e));
     return;
   }
   if (!r) { showHome(); return; }
@@ -216,9 +220,15 @@ function tell(title, text) {
   fillDialog(title, text, '', ['no']);
 }
 
-function ask() {
+function disarm() {
+  clearTimeout(armTimer);
   eraseArmed = false;
+  $('erase').disabled = false;
   $('erase').textContent = '永久刪除';
+}
+
+function ask() {
+  disarm();
   $('no').textContent = '取消';
   const bin = mac ? '垃圾桶' : '資源回收筒';
   $('recycle').textContent = `移到${bin}`;
@@ -235,11 +245,12 @@ async function run(permanent) {
   try {
     r = await disk.remove([...basket.keys()], permanent, view.id);
   } catch (e) {
-    tell('刪除時出錯了', `${e.message}\n請重新掃描，看看實際狀況。`);
+    tell('刪除時出錯了', `${messageOf(e)}\n請重新掃描，看看實際狀況。`);
     return;
   } finally {
     working = false;
   }
+  if (!r) { tell('還不能刪除', '另一個刪除還沒做完，請等一下再試。'); return; }
   basket.clear();
   render(r.view, false);
   if (r.problemCount) tell(`有 ${r.problemCount.toLocaleString()} 個東西沒刪掉`, r.problems.join('\n'));
@@ -263,8 +274,13 @@ $('erase').onclick = () => {
   if (eraseArmed) { run(true); return; }
   eraseArmed = true;
   $('erase').textContent = '救不回來喔，確定永久刪除？';
+  // A double click must not count as the confirmation.
+  $('erase').disabled = true;
+  armTimer = setTimeout(() => { $('erase').disabled = false; }, 1000);
 };
 $('dialog').addEventListener('cancel', (e) => { if (working) e.preventDefault(); });
+// Chromium closes a dialog on the second Esc even when the first was refused.
+$('dialog').addEventListener('close', () => { if (working) $('dialog').showModal(); });
 
 const drop = $('basket');
 drop.ondragover = (e) => { if (dragged) { e.preventDefault(); drop.classList.add('over'); } };

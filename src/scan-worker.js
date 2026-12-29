@@ -3,7 +3,7 @@
 const { parentPort, workerData } = require('worker_threads');
 const path = require('path');
 const fs = require('./disk-fs');
-const { SMALL_FILE, SLICE_MS } = workerData;
+const { SMALL_FILE, SLICE_MS, devices } = workerData;
 const skip = new Set(workerData.skip);
 
 function sizeOnDisk(st) {
@@ -33,6 +33,14 @@ function read(node, dir, todo, out) {
       isDir = st.isDirectory();
       if (!isDir) {
         const size = sizeOnDisk(st);
+        if (st.nlink > 1) {
+          // One file with several names. Only the main thread knows if another name was counted.
+          // Windows file numbers need more digits than a plain number holds.
+          let id;
+          try { id = fs.lstatSync(full, { bigint: true }); } catch { continue; }
+          out.links.push({ list: node.children, key: `${id.dev}:${id.ino}`, name: entry.name, size });
+          continue;
+        }
         out.bytes += size;
         out.files++;
         if (size < SMALL_FILE) { smallSize += size; smallCount++; }
@@ -41,6 +49,10 @@ function read(node, dir, todo, out) {
       }
     }
     if (skip.has(full)) continue;
+    if (devices) {
+      // Another disk or a network share mounted here is not part of this disk.
+      try { if (!devices.includes(fs.lstatSync(full).dev)) continue; } catch { /* reading it reports the problem */ }
+    }
     const child = { kind: 'dir', name: entry.name, size: 0, files: 0, children: [] };
     node.children.push(child);
     todo.push({ node: child, path: full });
@@ -51,7 +63,7 @@ function read(node, dir, todo, out) {
 parentPort.on('message', (dirs) => {
   const roots = dirs.map(() => ({ children: [] }));
   const todo = dirs.map((d, i) => ({ node: roots[i], path: d }));
-  const out = { bytes: 0, files: 0, denied: 0, current: dirs[0] };
+  const out = { bytes: 0, files: 0, denied: 0, links: [], current: dirs[0] };
   const end = Date.now() + SLICE_MS;
   while (todo.length && Date.now() < end) {
     const job = todo.pop();

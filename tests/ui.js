@@ -69,18 +69,28 @@ async function main() {
   assert.equal(await js('basket.size'), 1, 'parent and child count once');
   await js('ask()');
   await shot('6-confirm');
-  await js("$('erase').click()");
+  await js("$('erase').click(); $('erase').click()");
   await wait(200);
-  assert.ok(fs.existsSync(before.victim.path), 'first click only asks again');
+  assert.ok(fs.existsSync(before.victim.path), 'a double click only asks again');
+  await until("!$('erase').disabled");
   await js("$('erase').click()");
   await until("!$('dialog').open");
   assert.ok(!fs.existsSync(before.victim.path), 'deleted');
   assert.equal(await js('view.size'), before.size - before.victim.size, 'total went down');
   await shot('7-after');
 
+  const [removed, rescan] = await js(`Promise.all([
+    disk.remove([view.rows[0].id], true, view.id), disk.scan(${JSON.stringify(demo)}).then(() => 'scanned', messageOf)])`);
+  assert.equal(removed.problemCount, 0);
+  assert.match(rescan, /還在刪除/, 'no scan during a deletion');
+  await js(`startScan(${JSON.stringify(path.join(demo, 'gone'))})`);
+  await until("$('dialog').open");
+  assert.match(await js("$('dialogList').textContent"), /^找不到/, 'a missing folder is an error');
+  await js("$('no').click()");
+  js(`startScan(${JSON.stringify(demo)})`);
+  await until("!$('result').hidden");
+
   // One small real trip to the recycle bin.
-  await js('goUp()');
-  await until('view.trail.length === 1');
   await js("collect(view.rows.find(r => r.name === 'app.asar'))");
   await js('ask()');
   await js("$('recycle').click()");

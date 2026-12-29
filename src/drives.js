@@ -1,3 +1,4 @@
+const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('./disk-fs').promises;
 
@@ -16,10 +17,46 @@ async function drive(p, name) {
   } catch { return null; }
 }
 
+/** Letters of mapped network drives. `net use` answers at once, even for unreachable ones. */
+function networkLetters() {
+  return new Promise((resolve) => {
+    execFile('net.exe', ['use'], { timeout: 2000, windowsHide: true }, (_e, out) => {
+      resolve([...String(out || '').matchAll(/(?:^|\s)([A-Z]):\s+\\\\/gm)].map((m) => m[1]));
+    });
+  });
+}
+
+// File calls share four threads and a call to an unreachable drive can hold one for a minute.
+// Two at most may go to network drives, or everything else in the app would stall too.
+const NETWORK_CALLS = 2;
+const asking = new Set();
+
+async function networkDrives(letters) {
+  const queue = letters.filter((c) => !asking.has(c));
+  const found = [];
+  const lane = async () => {
+    while (queue.length) {
+      const c = queue.shift();
+      asking.add(c);
+      try {
+        const s = await space(`${c}:\\`);
+        if (s.total > 0) found.push({ path: `${c}:\\`, name: `${c}:`, ...s });
+      } catch { /* not reachable */ } finally { asking.delete(c); }
+    }
+  };
+  const lanes = Array.from({ length: Math.max(0, NETWORK_CALLS - asking.size) }, lane);
+  await quick(Promise.all(lanes));
+  queue.length = 0;
+  return [...found];
+}
+
 async function listDrives() {
   if (process.platform === 'win32') {
     const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
-    return (await Promise.all(letters.map((c) => drive(`${c}:\\`, `${c}:`)))).filter(Boolean);
+    const network = await networkLetters();
+    const local = await Promise.all(letters.filter((c) => !network.includes(c)).map((c) => drive(`${c}:\\`, `${c}:`)));
+    const remote = await networkDrives(network);
+    return [...local, ...remote].filter(Boolean).sort((a, b) => a.path.localeCompare(b.path));
   }
   const found = [drive('/', '這台電腦')];
   const volumes = process.platform === 'darwin' ? '/Volumes' : null;

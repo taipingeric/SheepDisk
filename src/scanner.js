@@ -1,6 +1,7 @@
 const { Worker } = require('worker_threads');
 const os = require('os');
 const path = require('path');
+const fs = require('./disk-fs');
 
 // Smaller files are summed per folder, which keeps memory low on disks with millions of files.
 const SMALL_FILE = 64 * 1024;
@@ -8,6 +9,17 @@ const SLICE_MS = 60;
 
 // On macOS these repeat or leave the startup disk, and would be counted twice.
 const MAC_SKIP = ['/System/Volumes', '/Volumes', '/dev'];
+
+/** The device numbers that belong to the scanned disk, or null where mounts show up as links. */
+function devicesOf(root) {
+  if (process.platform === 'win32') return null;
+  const dev = (p) => { try { return fs.statSync(p).dev; } catch { return null; } };
+  const own = dev(root);
+  if (own === null) return null;
+  // The macOS startup disk is a pair of volumes that look like one.
+  const pair = process.platform === 'darwin' ? [dev('/'), dev('/System/Volumes/Data')] : [];
+  return pair.includes(own) ? pair : [own];
+}
 
 /**
  * Adds up the disk space used below `root`.
@@ -18,6 +30,8 @@ function scan(root, { threads = Math.max(2, Math.min(8, os.cpus().length)) } = {
   const progress = { bytes: 0, files: 0, denied: 0, current: root };
   const queue = [{ node: tree, path: root }];
   const skip = process.platform === 'darwin' ? MAC_SKIP.filter((p) => p !== root) : [];
+  const devices = devicesOf(root);
+  const seen = new Set(); // files with several names that were counted already
   const workers = [];
   let busy = 0;
   let finish;
@@ -30,6 +44,23 @@ function scan(root, { threads = Math.max(2, Math.min(8, os.cpus().length)) } = {
     ended = true;
     for (const w of workers) w.terminate();
     settle(value);
+  }
+
+  /** Adds files with several names. The first name found gets the size, the others count as 0. */
+  function addLinks(links) {
+    const smalls = new Map();
+    for (const { list, key, name, size } of links) {
+      const own = seen.has(key) ? 0 : size;
+      seen.add(key);
+      progress.bytes += own;
+      progress.files++;
+      if (size >= SMALL_FILE) { list.push({ kind: 'file', name, size: own, files: 1 }); continue; }
+      let small = smalls.get(list) || list.find((c) => c.kind === 'small');
+      if (!small) { small = { kind: 'small', name: '', size: 0, files: 0 }; list.push(small); }
+      smalls.set(list, small);
+      small.size += own;
+      small.files++;
+    }
   }
 
   function feed() {
@@ -48,7 +79,7 @@ function scan(root, { threads = Math.max(2, Math.min(8, os.cpus().length)) } = {
   }
 
   for (let i = 0; i < threads; i++) {
-    const w = new Worker(path.join(__dirname, 'scan-worker.js'), { workerData: { SMALL_FILE, SLICE_MS, skip } });
+    const w = new Worker(path.join(__dirname, 'scan-worker.js'), { workerData: { SMALL_FILE, SLICE_MS, skip, devices } });
     w.jobs = null;
     w.on('message', (m) => {
       if (ended) return;
@@ -61,6 +92,7 @@ function scan(root, { threads = Math.max(2, Math.min(8, os.cpus().length)) } = {
         const k = m.roots.indexOf(t.node);
         queue.push(k < 0 ? t : w.jobs[k]);
       }
+      addLinks(m.links);
       progress.bytes += m.bytes;
       progress.files += m.files;
       progress.denied += m.denied;

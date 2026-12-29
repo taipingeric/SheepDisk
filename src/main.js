@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('./disk-fs');
@@ -10,7 +10,11 @@ const { listDrives, space } = require('./drives');
 
 const HIDDEN_GAP = 100 * 1024 * 1024; // smaller differences are rounding, not hidden files
 
-const check = makeGuard({ home: os.homedir() });
+// Documents, Desktop and so on can be moved to another drive or into OneDrive, so ask the system.
+const personal = ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos'].map((name) => {
+  try { return app.getPath(name); } catch { return null; }
+});
+const check = makeGuard({ home: os.homedir(), personal });
 let win = null;
 let tree = null;
 let running = null;
@@ -36,6 +40,29 @@ async function freeSpace() {
 
 async function show(node) { return { ...tree.view(node), free: await freeSpace() }; }
 
+async function runScan(job, target) {
+  let root = path.resolve(String(target));
+  try { root = fs.realpathSync.native(root); } catch { /* checked below */ }
+  try { await fs.promises.stat(root); } catch (e) {
+    // Without permission the scan still runs and reports the folder as unreadable.
+    if (e.code !== 'EACCES' && e.code !== 'EPERM') throw new Error(`找不到 ${root}。硬碟可能已經拔掉，或資料夾已經不在了。`);
+  }
+  const isDrive = path.parse(root).root === root;
+  const used = isDrive ? await space(root).then((s) => s.total - s.free, () => 0) : 0;
+  if (job.cancelled) return null;
+  const inner = job.inner = scan(root);
+  const timer = setInterval(() => { if (win) win.webContents.send('progress', { ...inner.progress, used, root }); }, 100);
+  try {
+    const result = await inner.done;
+    if (!result || job.cancelled) return null;
+    tree = new Tree(result.tree);
+    if (used - result.tree.size > HIDDEN_GAP) tree.addUnseen(used - result.tree.size);
+    return { view: await show(tree.root), denied: result.denied };
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 const api = {
   platform: () => process.platform,
   drives: () => listDrives(),
@@ -46,24 +73,12 @@ const api = {
   },
 
   async scan(target) {
+    // A new tree would give the ids still waiting to be deleted another meaning.
+    if (deleting) throw new Error('還在刪除東西，請等它做完再掃描。');
     if (running) running.cancel();
+    const job = running = { cancelled: false, inner: null, cancel() { this.cancelled = true; if (this.inner) this.inner.cancel(); } };
     tree = null;
-    let root = path.resolve(String(target));
-    try { root = fs.realpathSync.native(root); } catch { /* the scan reports it as unreadable */ }
-    const isDrive = path.parse(root).root === root;
-    const used = isDrive ? await space(root).then((s) => s.total - s.free, () => 0) : 0;
-    const job = running = scan(root);
-    const timer = setInterval(() => { if (win) win.webContents.send('progress', { ...job.progress, used, root }); }, 100);
-    try {
-      const result = await job.done;
-      if (!result) return null;
-      tree = new Tree(result.tree);
-      if (used - result.tree.size > HIDDEN_GAP) tree.addUnseen(used - result.tree.size);
-      return { view: await show(tree.root), denied: result.denied };
-    } finally {
-      clearInterval(timer);
-      if (running === job) running = null;
-    }
+    try { return await runScan(job, target); } finally { if (running === job) running = null; }
   },
 
   cancelScan() { if (running) running.cancel(); },
@@ -97,9 +112,8 @@ const api = {
     try {
       const problems = [];
       let view = tree.get(viewId) || tree.root;
-      for (const id of ids) {
-        const n = tree.get(id);
-        if (!n || !isReal(n) || n === tree.root) continue;
+      const items = ids.map((id) => tree.get(id)).filter((n) => n && isReal(n) && n !== tree.root);
+      for (const n of items) {
         const p = fullPath(n);
         problems.push(...await remove(p, { permanent: permanent === true, check, trash: (x) => shell.trashItem(x) }));
         if (await isGone(p)) {
@@ -121,6 +135,10 @@ const api = {
 for (const [name, fn] of Object.entries(api)) ipcMain.handle(name, (_event, ...args) => fn(...args));
 
 app.whenReady().then(() => {
+  // The default Mac menu has Reload, which would throw away the window's state during a deletion.
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  }
   createWindow();
   app.on('activate', () => { if (!win) createWindow(); });
 });
