@@ -1,6 +1,6 @@
 // Drives the real window on a made-up folder and saves screenshots.
 // Usage: electron tests/ui.js OUTPUT_DIR
-const { app, BrowserWindow, clipboard, ipcMain } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -176,7 +176,7 @@ async function main() {
   fake('systemData', () => [
     { key: 'sysCaches', size: 9e9, parts: [{ ...part, size: 6e9 }, { ...part, path: '/private/var/folders', size: 3e9 }] },
     { key: 'sysUnseen', size: 7e9, parts: [] }, { key: 'sysSwap', size: 2e9, parts: [] }]);
-  await js("working = true; fillDialog(t('deleting'), '', t('deletingNote'), []); showDeleting({ done: 12345, total: 48210, current: view.rows[0].path + '/node_modules/example/index.js' })");
+  await js("$('deleteSlow').hidden = false; working = true; fillDialog(t('deleting'), '', t('deletingNote'), []); showDeleting({ done: 12345, total: 48210, current: view.rows[0].path + '/node_modules/example/index.js' })");
   await shot('14-deleting');
   await js("working = false; $('dialog').close()");
   await js('showSystemData()');
@@ -192,6 +192,26 @@ async function main() {
   await until("$('panelNote').textContent.includes('已刪除 1 個')");
   assert.equal(await js("$('panelList').querySelectorAll('input').length"), 1, 'only the chosen one is gone');
   await js("$('panelClose').click()");
+
+  // The system does not answer: the user can stop, and the late answer does no harm.
+  const { trashItem } = shell;
+  let answer = null;
+  shell.trashItem = () => new Promise((resolve) => { answer = resolve; });
+  await js('collect(view.rows[0])');
+  await until('basket.size === 1');
+  await js('ask()');
+  await js("$('recycle').click()");
+  while (!answer) await wait(20);
+  await js("$('stop').click()");
+  await until("!$('home').hidden && $('dialogTitle').textContent === '已停止'");
+  await js("$('no').click()");
+  await js("localStorage.setItem('scanSpeed', 'normal')");
+  js(`startScan(${JSON.stringify(demo)})`);
+  await until("!$('result').hidden");
+  answer();
+  shell.trashItem = trashItem;
+  await wait(200);
+  assert.equal(await js('disk.open(view.id).then((v) => v.size === view.size)'), true, 'the new scan is untouched');
 
   // One small real trip to the recycle bin.
   await js("collect(view.rows.find(r => r.name === 'app.asar'))");

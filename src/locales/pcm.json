@@ -102,5 +102,10 @@
   "sysSwap": "Memory wey dey disk (swap)",
   "sysStartup": "Files to start and update macOS",
   "sysUnseen": "Snapshots and folders wey no get permission",
-  "copyPath": "Copy the full path"
+  "copyPath": "Copy the full path",
+  "stop": "Stop",
+  "stopped": "E don stop",
+  "stoppedNote": "Wetin don delete no go come back. The rest still dey.",
+  "leftNote": "The system no answer, so SheepDisk no wait again. E fit still finish the thing wey e dey work on. Scan again make you see wetin remain.",
+  "slow": "This one dey take time. Big folders need more time. The system fit dey ask for permission for another window too, maybe behind this one."
 }

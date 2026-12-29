@@ -102,5 +102,10 @@
   "sysSwap": "Memori di disk (swap)",
   "sysStartup": "File untuk memulai dan memperbarui macOS",
   "sysUnseen": "Snapshot dan folder tanpa akses",
-  "copyPath": "Salin jalur lengkap"
+  "copyPath": "Salin jalur lengkap",
+  "stop": "Berhenti",
+  "stopped": "Dihentikan",
+  "stoppedNote": "Yang sudah dihapus tidak kembali. Sisanya masih ada.",
+  "leftNote": "Sistem tidak menjawab, jadi SheepDisk berhenti menunggu. Item yang sedang dikerjakan mungkin masih akan selesai. Pindai lagi untuk melihat sisanya.",
+  "slow": "Item ini butuh waktu lama. Folder besar perlu waktu lebih. Sistem mungkin juga meminta izin di jendela lain, mungkin di belakang jendela ini."
 }

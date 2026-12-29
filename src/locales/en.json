@@ -102,5 +102,10 @@
   "sysSwap": "Memory on disk (swap)",
   "sysStartup": "Files for starting and updating macOS",
   "sysUnseen": "Snapshots and folders without access",
-  "copyPath": "Copy full path"
+  "copyPath": "Copy full path",
+  "stop": "Stop",
+  "stopped": "Stopped",
+  "stoppedNote": "What was already deleted stays deleted. The rest is still there.",
+  "leftNote": "The system did not answer, so SheepDisk stopped waiting. It may still finish the item it was working on. Scan again to see what is left.",
+  "slow": "This item is taking a long time. Large folders need longer. The system may also be asking for permission in another window, perhaps behind this one."
 }

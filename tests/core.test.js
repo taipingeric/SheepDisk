@@ -287,3 +287,15 @@ test('permanent delete tells about every file', async (t) => {
   assert.equal(new Set(seen).size, 30);
   assert.ok(seen.every((p) => p.startsWith(top) && p.endsWith('.bin')));
 });
+
+test('a permanent delete can be stopped, and keeps what is left', async (t) => {
+  const { root } = sample(t);
+  const top = path.join(root, 'many');
+  for (let i = 0; i < 300; i++) make(path.join(top, `d${i % 3}`, `${i}.bin`), 10);
+  const signal = { stopped: false };
+  let seen = 0;
+  const problems = await remove(top, { permanent: true, check: () => null, signal, onFile: () => { if (++seen === 20) signal.stopped = true; } });
+  assert.deepEqual(problems, []);
+  assert.equal((await run(top)).files, 300 - seen);
+  assert.ok(seen >= 20 && seen < 40, String(seen));
+});

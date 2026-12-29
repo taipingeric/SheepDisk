@@ -408,7 +408,7 @@ function fillDialog(title, list, note, buttons) {
   $('dialogTitle').textContent = title;
   $('dialogList').textContent = list;
   $('dialogNote').textContent = note;
-  $('deleting').hidden = !working;
+  $('deleting').hidden = $('stop').hidden = !working;
   for (const id of ['no', 'erase', 'recycle']) $(id).hidden = !buttons.includes(id);
   if (!$('dialog').open) $('dialog').showModal();
 }
@@ -434,7 +434,16 @@ function ask() {
   $('no').focus();
 }
 
+const SLOW_MS = 10000;
+let slowTimer = null;
+
 function showDeleting(p) {
+  // Without any news for a while, say what the reason may be.
+  if (p.current !== $('deletePath').textContent || !p.total) {
+    clearTimeout(slowTimer);
+    $('deleteSlow').hidden = true;
+    slowTimer = setTimeout(() => { $('deleteSlow').hidden = false; }, SLOW_MS);
+  }
   const part = p.total ? p.done / p.total : 0;
   const number = (n) => n.toLocaleString(`${document.documentElement.lang}-u-nu-latn`);
   // One item in one piece has no steps in between to show.
@@ -445,6 +454,7 @@ function showDeleting(p) {
 
 async function run(permanent) {
   working = true;
+  $('stop').disabled = false;
   showDeleting({ done: 0, total: 0, current: '' });
   fillDialog(t('deleting'), '', t('deletingNote'), []);
   let r;
@@ -455,11 +465,18 @@ async function run(permanent) {
     return;
   } finally {
     working = false;
+    clearTimeout(slowTimer);
+  }
+  if (r && r.left) {
+    await showHome();
+    tell(t('stopped'), t('leftNote'));
+    return;
   }
   if (!r) { tell(t('notYet'), t('notYetNote')); return; }
   basket.clear();
   render(r.view, false);
-  if (r.problemCount) tell(t('problems', { n: r.problemCount }), r.problems.join('\n'));
+  if (r.stopped) tell(t('stopped'), [t('stoppedNote'), ...r.problems].join('\n'));
+  else if (r.problemCount) tell(t('problems', { n: r.problemCount }), r.problems.join('\n'));
   else $('dialog').close();
 }
 
@@ -479,6 +496,7 @@ $('reveal').onclick = () => disk.reveal(view.id);
 $('collectView').onclick = () => collect(view);
 $('clear').onclick = () => { basket.clear(); renderBasket(); };
 $('ask').onclick = ask;
+$('stop').onclick = () => { $('stop').disabled = true; disk.stopRemoving(); };
 $('no').onclick = () => $('dialog').close();
 $('recycle').onclick = () => run(false);
 $('erase').onclick = () => {

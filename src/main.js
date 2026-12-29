@@ -15,6 +15,7 @@ const { breakdown } = require('./system-data');
 
 const { t } = i18n;
 
+const STOP_MS = 3000;
 const HIDDEN_GAP = 100 * 1024 * 1024; // smaller differences are rounding, not hidden files
 
 // Documents, Desktop and so on can be moved to another drive or into OneDrive, so ask the system.
@@ -25,7 +26,7 @@ const check = makeGuard({ home: os.homedir(), personal });
 let win = null;
 let tree = null;
 let running = null;
-let deleting = false;
+let deleting = null; // the running deletion, or null
 
 function createWindow() {
   win = new BrowserWindow({
@@ -41,11 +42,11 @@ function createWindow() {
   return win;
 }
 
-async function freeSpace() {
-  try { return (await space(tree.root.name)).free; } catch { return null; }
+async function freeSpace(from) {
+  try { return (await space(from.root.name)).free; } catch { return null; }
 }
 
-async function show(node) { return { ...tree.view(node), free: await freeSpace() }; }
+async function show(node, from = tree) { return { ...from.view(node), free: await freeSpace(from) }; }
 
 async function runScan(job, target, admin) {
   let root = path.resolve(String(target));
@@ -68,6 +69,41 @@ async function runScan(job, target, admin) {
   } finally {
     clearInterval(timer);
   }
+}
+
+async function removeAll(job, scanned, ids, permanent, viewId) {
+  const problems = [];
+  let view = scanned.get(viewId) || scanned.root;
+  const items = ids.map((id) => scanned.get(id)).filter((n) => n && isReal(n) && n !== scanned.root);
+  // The recycle bin takes a folder in one piece, so there only whole items can be counted.
+  const weight = (n) => (permanent ? n.files : 1);
+  const state = { done: 0, total: items.reduce((s, n) => s + weight(n), 0), current: '' };
+  const report = () => { if (win && deleting === job) win.webContents.send('deleting', state); };
+  const timer = setInterval(report, 100);
+  let finished = 0;
+  try {
+    for (const n of items) {
+      if (job.stopped) break;
+      const p = fullPath(n);
+      const most = finished + weight(n);
+      state.current = p;
+      report();
+      const onFile = (file) => { state.done = Math.min(state.done + 1, most); state.current = file; };
+      problems.push(...await remove(p, { permanent, check, trash: (x) => shell.trashItem(x), onFile, signal: job }));
+      finished = most;
+      if (!job.stopped) state.done = most;
+      report();
+      if (await isGone(p)) {
+        if (isInside(view, n)) view = n.parent;
+        detach(n);
+      } else if (n.kind === 'dir') {
+        const fresh = await scan(p).done;
+        if (isInside(view, n)) view = n;
+        replace(n, fresh.tree);
+      }
+    }
+    return { view: await show(view, scanned), stopped: job.stopped, problems: problems.slice(0, 200), problemCount: problems.length };
+  } finally { clearInterval(timer); }
 }
 
 const api = {
@@ -129,12 +165,12 @@ const api = {
   /** Returns which ones are left, what else there is, and how much space came free. */
   async deleteSnapshots(names) {
     if (deleting) return null;
-    deleting = true;
+    deleting = {};
     try {
       const before = (await space('/')).free;
       const left = await mac.deleteSnapshots(names.map(String));
       return { left, freed: Math.max(0, (await space('/')).free - before), snapshots: await mac.listSnapshots() };
-    } finally { deleting = false; }
+    } finally { deleting = null; }
   },
 
   /** What macOS calls "System Data", in groups. Needs a scan of the whole startup disk. */
@@ -159,42 +195,23 @@ const api = {
   /** The window sends ids, never paths, so only scanned items can be deleted. */
   async remove(ids, permanent, viewId) {
     if (deleting || !tree) return null;
-    deleting = true;
-    let timer = null;
+    const job = deleting = { stopped: false, stop: null };
+    // One call to the system can hang, for example while Windows waits for an answer. Then we stop waiting for it.
+    const left = new Promise((resolve) => {
+      job.stop = () => { job.stopped = true; setTimeout(resolve, STOP_MS, { left: true }); };
+    });
     try {
-      const problems = [];
-      let view = tree.get(viewId) || tree.root;
-      const items = ids.map((id) => tree.get(id)).filter((n) => n && isReal(n) && n !== tree.root);
-      // The recycle bin takes a folder in one piece, so there only whole items can be counted.
-      const weight = (n) => (permanent === true ? n.files : 1);
-      const state = { done: 0, total: items.reduce((s, n) => s + weight(n), 0), current: '' };
-      const report = () => { if (win) win.webContents.send('deleting', state); };
-      timer = setInterval(report, 100);
-      let finished = 0;
-      for (const n of items) {
-        const p = fullPath(n);
-        const most = finished + weight(n);
-        state.current = p;
-        report();
-        const onFile = (file) => { state.done = Math.min(state.done + 1, most); state.current = file; };
-        problems.push(...await remove(p, { permanent: permanent === true, check, trash: (x) => shell.trashItem(x), onFile }));
-        finished = state.done = most;
-        report();
-        if (await isGone(p)) {
-          if (isInside(view, n)) view = n.parent;
-          detach(n);
-        } else if (n.kind === 'dir') {
-          const fresh = await scan(p).done;
-          if (isInside(view, n)) view = n;
-          replace(n, fresh.tree);
-        }
+      const work = removeAll(job, tree, ids, permanent === true, viewId);
+      const r = await Promise.race([work, left]);
+      if (r.left) {
+        work.catch(() => {});
+        tree = null; // nobody knows what is still there
       }
-      return { view: await show(view), problems: problems.slice(0, 200), problemCount: problems.length };
-    } finally {
-      clearInterval(timer);
-      deleting = false;
-    }
+      return r;
+    } finally { deleting = null; }
   },
+
+  stopRemoving() { if (deleting && deleting.stop) deleting.stop(); },
 };
 
 for (const [name, fn] of Object.entries(api)) ipcMain.handle(name, (_event, ...args) => fn(...args));

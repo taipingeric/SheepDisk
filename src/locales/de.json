@@ -102,5 +102,10 @@
   "sysSwap": "Ausgelagerter Arbeitsspeicher (Swap)",
   "sysStartup": "Dateien zum Starten und Aktualisieren von macOS",
   "sysUnseen": "Snapshots und Ordner ohne Zugriff",
-  "copyPath": "Vollständigen Pfad kopieren"
+  "copyPath": "Vollständigen Pfad kopieren",
+  "stop": "Anhalten",
+  "stopped": "Angehalten",
+  "stoppedNote": "Was schon gelöscht ist, kommt nicht zurück. Der Rest ist noch da.",
+  "leftNote": "Das System hat nicht geantwortet, daher wartet SheepDisk nicht länger. Das aktuelle Element kann noch fertig gelöscht werden. Scannen Sie erneut, um zu sehen, was übrig ist.",
+  "slow": "Dieses Element dauert lange. Große Ordner brauchen mehr Zeit. Vielleicht fragt das System auch in einem anderen Fenster nach Erlaubnis, möglicherweise hinter diesem."
 }

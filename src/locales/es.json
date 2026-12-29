@@ -102,5 +102,10 @@
   "sysSwap": "Memoria en disco (swap)",
   "sysStartup": "Archivos para iniciar y actualizar macOS",
   "sysUnseen": "Instantáneas y carpetas sin acceso",
-  "copyPath": "Copiar ruta completa"
+  "copyPath": "Copiar ruta completa",
+  "stop": "Detener",
+  "stopped": "Detenido",
+  "stoppedNote": "Lo que ya se eliminó no vuelve. El resto sigue ahí.",
+  "leftNote": "El sistema no respondió, así que SheepDisk dejó de esperar. Es posible que aún termine el elemento en curso. Escanea de nuevo para ver qué queda.",
+  "slow": "Este elemento está tardando mucho. Las carpetas grandes necesitan más tiempo. El sistema también puede estar pidiendo permiso en otra ventana, quizá detrás de esta."
 }

@@ -102,5 +102,10 @@
   "sysSwap": "Kumbukumbu kwenye diski (swap)",
   "sysStartup": "Faili za kuwasha na kusasisha macOS",
   "sysUnseen": "Vijipicha na folda zisizo na ruhusa",
-  "copyPath": "Nakili njia kamili"
+  "copyPath": "Nakili njia kamili",
+  "stop": "Simamisha",
+  "stopped": "Imesimamishwa",
+  "stoppedNote": "Vilivyokwisha kufutwa havirudi. Vingine bado vipo.",
+  "leftNote": "Mfumo haukujibu, kwa hiyo SheepDisk imeacha kusubiri. Huenda bado ukamaliza kipengee kilichokuwa kinashughulikiwa. Changanua tena ili uone kilichobaki.",
+  "slow": "Kipengee hiki kinachukua muda mrefu. Folda kubwa zinahitaji muda zaidi. Huenda pia mfumo unaomba ruhusa kwenye dirisha lingine, labda nyuma ya hili."
 }

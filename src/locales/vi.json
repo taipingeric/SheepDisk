@@ -102,5 +102,10 @@
   "sysSwap": "Bộ nhớ trên ổ đĩa (swap)",
   "sysStartup": "Tệp để khởi động và cập nhật macOS",
   "sysUnseen": "Ảnh chụp nhanh và thư mục không có quyền",
-  "copyPath": "Sao chép đường dẫn đầy đủ"
+  "copyPath": "Sao chép đường dẫn đầy đủ",
+  "stop": "Dừng",
+  "stopped": "Đã dừng",
+  "stoppedNote": "Những gì đã xóa sẽ không trở lại. Phần còn lại vẫn còn đó.",
+  "leftNote": "Hệ thống không trả lời nên SheepDisk đã ngừng chờ. Mục đang xử lý vẫn có thể được xóa xong. Hãy quét lại để xem còn gì.",
+  "slow": "Mục này mất nhiều thời gian. Thư mục lớn cần lâu hơn. Hệ thống cũng có thể đang hỏi quyền ở một cửa sổ khác, có thể nằm sau cửa sổ này."
 }
