@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
@@ -9,12 +9,13 @@
 <body>
 <main id="home" class="screen">
   <h1>SheepDisk</h1>
-  <p class="dim">選一個硬碟，看看是誰佔了空間。</p>
+  <p class="dim" data-t="intro"></p>
   <div id="drives"></div>
   <div class="line">
-    <button id="choose">選一個資料夾…</button>
-    <button id="trash">打開資源回收筒</button>
-    <button id="forgetSpeed" hidden>重新選擇掃描方式</button>
+    <button id="choose" data-t="chooseFolder"></button>
+    <button id="trash" data-t="openBin"></button>
+    <button id="forgetSpeed" data-t="forgetSpeed" hidden></button>
+    <label id="languageBox"><span data-t="language"></span> <select id="language"></select></label>
   </div>
 </main>
 
@@ -23,15 +24,15 @@
   <progress id="busyBar"></progress>
   <p id="busyInfo"></p>
   <p id="busyPath" class="dim cut"></p>
-  <button id="cancelScan">取消</button>
+  <button id="cancelScan" data-t="cancel"></button>
 </main>
 
 <main id="result" class="screen" hidden>
   <header>
-    <button id="goHome">← 硬碟列表</button>
+    <button id="goHome" data-t="goHome"></button>
     <nav id="crumbs"></nav>
     <span id="free" class="dim"></span>
-    <button id="rescan">重新掃描</button>
+    <button id="rescan" data-t="rescan"></button>
   </header>
   <p id="denied" hidden></p>
   <div id="middle">
@@ -40,8 +41,8 @@
       <h2 id="viewName" class="cut"></h2>
       <p id="viewInfo" class="dim"></p>
       <div class="line">
-        <button id="reveal">打開位置</button>
-        <button id="collectView">把這個資料夾放進待刪籃</button>
+        <button id="reveal" data-t="reveal"></button>
+        <button id="collectView" data-t="collectFolder"></button>
       </div>
       <ul id="rows"></ul>
     </aside>
@@ -49,8 +50,8 @@
   <footer id="basket">
     <span id="basketText"></span>
     <div id="chips"></div>
-    <button id="clear">清掉籃子</button>
-    <button id="ask" class="danger">刪除…</button>
+    <button id="clear" data-t="clearBasket"></button>
+    <button id="ask" class="danger" data-t="askDelete"></button>
   </footer>
 </main>
 
@@ -61,22 +62,30 @@
   <div id="dialogList"></div>
   <p id="dialogNote" class="dim"></p>
   <div class="line end">
-    <button id="no">取消</button>
-    <button id="erase" class="danger">永久刪除</button>
-    <button id="recycle" class="main">移到資源回收筒</button>
+    <button id="no"></button>
+    <button id="erase" class="danger"></button>
+    <button id="recycle" class="main" data-t="recycle"></button>
   </div>
 </dialog>
 
 <dialog id="speed">
-  <h2>要用系統管理員權限加快掃描嗎？</h2>
-  <p>可以直接讀硬碟的檔案總表，不用一個一個打開資料夾，所以快很多，也看得到平常沒有權限看的資料夾。</p>
-  <p class="dim">Windows 會再問你一次。只有這次掃描會用到這個權限，刪除東西時不會。</p>
-  <label><input type="checkbox" id="speedKeep"> 記住我的選擇</label>
+  <h2 data-t="speedTitle"></h2>
+  <p id="speedText"></p>
+  <p id="speedNote" class="dim"></p>
+  <label><input type="checkbox" id="speedKeep"> <span data-t="speedKeep"></span></label>
   <div class="line end">
-    <button id="speedNormal">一般掃描</button>
-    <button id="speedAdmin" class="main">用系統管理員權限掃描</button>
+    <button id="speedNormal" data-t="speedNormal"></button>
+    <button id="speedAdmin" class="main" data-t="speedAdmin"></button>
   </div>
 </dialog>
+
+<dialog id="firstLanguage">
+  <h2 data-t="chooseLanguage"></h2>
+  <div id="languages"></div>
+  <p class="dim" data-t="changeLater"></p>
+  <div class="line end"><button id="languageDone" class="main" data-t="continue"></button></div>
+</dialog>
+<script src="text.js"></script>
 <script src="sunburst.js"></script>
 <script src="app.js"></script>
 </body>

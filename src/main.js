@@ -5,9 +5,12 @@ const fs = require('./disk-fs');
 const { scan } = require('./scanner');
 const { Tree, detach, replace, isInside, isReal, fullPath } = require('./tree');
 const { makeGuard } = require('./guard');
-const { tableAccess } = require('./native-scan');
+const { adminHelps } = require('./native-scan');
 const { remove, isGone } = require('./remover');
 const { listDrives, space } = require('./drives');
+const i18n = require('./i18n');
+
+const { t } = i18n;
 
 const HIDDEN_GAP = 100 * 1024 * 1024; // smaller differences are rounding, not hidden files
 
@@ -46,7 +49,7 @@ async function runScan(job, target, admin) {
   try { root = fs.realpathSync.native(root); } catch { /* checked below */ }
   try { await fs.promises.stat(root); } catch (e) {
     // Without permission the scan still runs and reports the folder as unreadable.
-    if (e.code !== 'EACCES' && e.code !== 'EPERM') throw new Error(`找不到 ${root}。硬碟可能已經拔掉，或資料夾已經不在了。`);
+    if (e.code !== 'EACCES' && e.code !== 'EPERM') throw new Error(t('missing', { root }));
   }
   const isDrive = path.parse(root).root === root;
   const used = isDrive ? await space(root).then((s) => s.total - s.free, () => 0) : 0;
@@ -58,7 +61,7 @@ async function runScan(job, target, admin) {
     if (!result || job.cancelled) return null;
     tree = new Tree(result.tree);
     if (used - result.tree.size > HIDDEN_GAP) tree.addUnseen(used - result.tree.size);
-    return { view: await show(tree.root), denied: result.denied, refused: admin && result.method !== 'table' };
+    return { view: await show(tree.root), denied: result.denied, refused: admin && !result.admin };
   } finally {
     clearInterval(timer);
   }
@@ -68,17 +71,23 @@ const api = {
   platform: () => process.platform,
   drives: () => listDrives(),
 
+  /** Texts of one language, or of the current one. */
+  texts: (language) => i18n.forWindow(language),
+
+  /** Remembers a language. null follows the system. */
+  setLanguage(language) { i18n.choose(language); return i18n.forWindow(); },
+
   async chooseFolder() {
-    const r = await dialog.showOpenDialog(win, { title: '要看哪個資料夾？', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: t('chooseFolderTitle'), properties: ['openDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   },
 
   /** Whether a scan of this folder would be faster as administrator. */
-  asksForAdmin: async (target) => (await tableAccess(path.resolve(String(target)))) === 'admin',
+  asksForAdmin: (target) => adminHelps(path.resolve(String(target))),
 
   async scan(target, admin) {
     // A new tree would give the ids still waiting to be deleted another meaning.
-    if (deleting) throw new Error('還在刪除東西，請等它做完再掃描。');
+    if (deleting) throw new Error(t('busyDeleting'));
     if (running) running.cancel();
     const job = running = { cancelled: false, inner: null, cancel() { this.cancelled = true; if (this.inner) this.inner.cancel(); } };
     tree = null;
@@ -95,7 +104,8 @@ const api = {
   /** Returns why an item may not be deleted, or null. */
   mayDelete(id) {
     const n = tree && tree.get(id);
-    return n && isReal(n) ? check(fullPath(n)) : '找不到這個東西，請重新掃描。';
+    const reason = n && isReal(n) ? check(fullPath(n)) : 'gone';
+    return reason && t(reason);
   },
 
   reveal(id) {
@@ -139,6 +149,7 @@ const api = {
 for (const [name, fn] of Object.entries(api)) ipcMain.handle(name, (_event, ...args) => fn(...args));
 
 app.whenReady().then(() => {
+  i18n.start(path.join(app.getPath('userData'), 'settings.json'), app.getPreferredSystemLanguages());
   // The default Mac menu has Reload, which would throw away the window's state during a deletion.
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));

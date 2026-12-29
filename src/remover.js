@@ -1,11 +1,12 @@
 const path = require('path');
 const fs = require('./disk-fs').promises;
+const { t } = require('./i18n');
 
 const REASONS = {
-  EBUSY: '正在使用中', EPERM: '沒有權限或正在使用中', EACCES: '沒有權限', ENOTEMPTY: '裡面還有東西',
+  EBUSY: 'inUse', EPERM: 'noAccessOrInUse', EACCES: 'noAccess', ENOTEMPTY: 'notEmpty',
 };
-const OTHER_DISK = '這裡接著另一個硬碟或網路資料夾，沒有刪。';
-const explain = (e) => REASONS[e.code] || e.message;
+const explain = (e) => (REASONS[e.code] ? t(REASONS[e.code]) : e.message);
+const problem = (p, reason) => t('problem', { path: p, reason });
 
 /** True only when the system says the path does not exist, not when access fails. */
 async function isGone(p) {
@@ -16,7 +17,7 @@ async function isGone(p) {
 async function erase(p, problems, dev) {
   try {
     const st = await fs.lstat(p);
-    if (st.dev !== dev) { problems.push(`${p}：${OTHER_DISK}`); return; }
+    if (st.dev !== dev) { problems.push(problem(p, t('otherDisk'))); return; }
     if (st.isDirectory()) {
       const before = problems.length;
       for (const name of await fs.readdir(p)) await erase(path.join(p, name), problems, dev);
@@ -35,7 +36,7 @@ async function erase(p, problems, dev) {
       }
     }
   } catch (e) {
-    if (e.code !== 'ENOENT') problems.push(`${p}：${explain(e)}`);
+    if (e.code !== 'ENOENT') problems.push(problem(p, explain(e)));
   }
 }
 
@@ -43,13 +44,13 @@ async function erase(p, problems, dev) {
 async function remove(p, { permanent, check, trash }) {
   const problems = [];
   const reason = check(p);
-  if (reason) return [`${p}：${reason}`];
+  if (reason) return [problem(p, t(reason))];
   let dev;
   try {
     dev = (await fs.lstat(p)).dev;
-    if (dev !== (await fs.lstat(path.dirname(p))).dev) return [`${p}：${OTHER_DISK}`];
+    if (dev !== (await fs.lstat(path.dirname(p))).dev) return [problem(p, t('otherDisk'))];
   } catch (e) {
-    return e.code === 'ENOENT' ? [] : [`${p}：${explain(e)}`];
+    return e.code === 'ENOENT' ? [] : [problem(p, explain(e))];
   }
   if (permanent) {
     await erase(p, problems, dev);
@@ -57,9 +58,9 @@ async function remove(p, { permanent, check, trash }) {
   }
   // The Windows shell drops trailing dots and spaces, so "a." would remove its neighbour "a".
   if (process.platform === 'win32' && p.split('\\').some((s) => /[. ]$/.test(s))) {
-    return [`${p}：名稱結尾特殊，資源回收筒不支援。`];
+    return [problem(p, t('oddName'))];
   }
-  try { await trash(p); } catch (e) { problems.push(`${p}：放不進資源回收筒（${e.message}）`); }
+  try { await trash(p); } catch (e) { problems.push(problem(p, t('binFailed', { reason: e.message }))); }
   return problems;
 }
 

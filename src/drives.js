@@ -1,6 +1,7 @@
 const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('./disk-fs').promises;
+const { t } = require('./i18n');
 
 async function space(p) {
   const s = await fs.statfs(p);
@@ -58,7 +59,7 @@ async function listDrives() {
     const remote = await networkDrives(network);
     return [...local, ...remote].filter(Boolean).sort((a, b) => a.path.localeCompare(b.path));
   }
-  const found = [drive('/', '這台電腦')];
+  const found = [drive('/', t('thisComputer'))];
   const volumes = process.platform === 'darwin' ? '/Volumes' : null;
   if (volumes) {
     for (const e of await fs.readdir(volumes, { withFileTypes: true })) {

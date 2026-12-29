@@ -151,7 +151,7 @@ test('a failed delete leaves file permissions alone', { skip: win || process.get
 test('blocked paths are never passed on to be deleted', async (t) => {
   const { root } = sample(t);
   let called = false;
-  const opts = { check: () => 'no', trash: async () => { called = true; } };
+  const opts = { check: () => 'guardSystem', trash: async () => { called = true; } };
   assert.equal((await remove(root, { ...opts, permanent: false })).length, 1);
   assert.equal((await remove(root, { ...opts, permanent: true })).length, 1);
   assert.ok(!called && fs.existsSync(path.join(root, 'keep.bin')));
@@ -194,4 +194,44 @@ test('macOS rules', () => {
     '/Users/me/Library/Mobile Documents/com~apple~CloudDocs',
     '/Volumes/USB', '/System/Volumes/Data/Users/me', '/private/var']) assert.ok(check(p), p);
   for (const p of ['/Users/me/Downloads/a.dmg', '/Users/me/Library/Caches', '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/x', '/Applications/Old.app', '/Volumes/USB/x', '/System/Volumes/Data/Users/me/x']) assert.equal(check(p), null, p);
+});
+
+test('every language has every text, with the same values in it', () => {
+  const { NAMES, match, load } = require('../src/i18n');
+  const { makeT } = require('../src/ui/text');
+  const files = fs.readdirSync(path.join(__dirname, '../src/locales')).map((f) => f.replace('.json', ''));
+  assert.deepEqual(files.sort(), Object.keys(NAMES).sort());
+  const names = (s) => [...new Set([...s.matchAll(/\{(\w+)/g)].map((m) => m[1]))].filter((n) => n !== 'bin').sort();
+  const en = load('en');
+  for (const l of files) {
+    const texts = load(l);
+    assert.deepEqual(Object.keys(texts), Object.keys(en), l);
+    for (const [key, s] of Object.entries(texts)) {
+      assert.ok(s, `${l} ${key}`);
+      assert.deepEqual(names(s), names(en[key]), `${l} ${key}`);
+      assert.doesNotMatch(makeT(texts, l)(key, { n: 2, free: 'x', total: 'x', root: 'x', path: 'x', size: 'x', reason: 'x' }), /[{}|]|undefined/, `${l} ${key}`);
+    }
+  }
+  assert.equal(makeT(en, 'en')('files', { n: 1 }), '1 file');
+  assert.equal(makeT(en, 'en')('files', { n: 1234 }), '1,234 files');
+  for (const [wanted, l] of [[['zh-Hant-TW'], 'zh-TW'], [['zh-HK'], 'zh-TW'], [['zh-Hans-HK'], 'zh-CN'], [['zh_CN'], 'zh-CN'], [['pt-BR'], 'pt'], [['xx', 'ja-JP'], 'ja'], [[], 'en'], [['ko-KR'], 'en']]) assert.equal(match(wanted), l, wanted.join());
+});
+
+test('the administrator scanner sends its result over its own connection', { skip: process.platform === 'win32' || !native.program }, async () => {
+  const { execFile, execFileSync } = require('child_process');
+  const skip = fs.readdirSync('/').filter((n) => n !== 'usr').map((n) => `/${n}`);
+  const start = (args, answer) => execFile(native.program, args, answer);
+  const job = native.scanAsAdmin('/', { small: 65536, skip, start });
+  const r = await job.done;
+  assert.ok(r.admin && r.tree.files > 0);
+  await assert.rejects(native.scanAsAdmin('/', { small: 65536, start: (_a, answer) => execFile('false', answer) }).done, /rights/);
+  const stopped = native.scanAsAdmin('/', { small: 65536, skip, start });
+  setTimeout(() => stopped.cancel(), 20);
+  assert.equal(await stopped.done, null);
+  if (process.platform === 'darwin') {
+    // The real script, but without the part that asks for the password.
+    const lines = native.MAC_SCRIPT.map((l) => l.replace(' with administrator privileges', '').replace('> /dev/null 2>&1', ''));
+    const out = execFileSync('/usr/bin/osascript', [...lines.flatMap((l) => ['-e', l]), 'prompt', '/bin/echo', "a'b", '$HOME; x']);
+    assert.equal(out.toString().trim(), "a'b $HOME; x");
+  }
 });

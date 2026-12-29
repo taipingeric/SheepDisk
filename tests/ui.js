@@ -7,6 +7,7 @@ const assert = require('assert');
 
 const out = path.resolve(process.argv.at(-1));
 const demo = path.join(out, `demo-${process.pid}`);
+fs.rmSync(path.join(out, 'profile'), { recursive: true, force: true });
 app.setPath('userData', path.join(out, 'profile'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,12 +34,20 @@ async function main() {
   const win = BrowserWindow.getAllWindows()[0];
   const js = (code) => win.webContents.executeJavaScript(code);
   const until = async (code) => { for (let i = 0; i < 200; i++) { if (await js(code)) return; await wait(50); } assert.fail(`never true: ${code}`); };
-  const shot = async (name) => { fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); console.log('saved', name); };
+  const shot = async (name) => { await wait(150); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); console.log('saved', name); };
   win.webContents.on('console-message', (e) => { if (e.level === 'error') { console.log('PAGE ERROR', e.message); process.exitCode = 1; } });
   if (win.webContents.isLoading()) await new Promise((r) => win.webContents.once('did-finish-load', r));
 
+  // First start: the language question. Every language must fit the window.
+  await until("$('firstLanguage').open");
+  await shot('0-language');
+  await js("[...$('languages').children].find((b) => b.lang === 'zh-TW').click()");
+  await until("document.documentElement.lang === 'zh-TW'");
+  await js("$('languageDone').click()");
   await until("document.querySelectorAll('.drive').length > 0");
   await shot('1-home');
+  assert.equal((await js('disk.texts()')).asked, true, 'the language is remembered');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'profile', 'settings.json'), 'utf8')).language, 'zh-TW');
   js(`startScan(${JSON.stringify(demo)})`);
   await until("!$('result').hidden");
   await wait(200);
@@ -106,6 +115,18 @@ async function main() {
   await js("startScan(rootPath)");
   assert.ok(await js("!$('speed').open"), 'the choice is remembered');
   await js("localStorage.removeItem('scanSpeed')");
+
+  // Every language, on the screen with the most text.
+  await js("$('denied').hidden = true; collect(view.rows[0])");
+  await until('basket.size === 1');
+  for (const code of Object.keys((await js('disk.texts()')).names)) {
+    await js(`disk.texts('${code}').then((l) => { applyLanguage(l); render(view, false); })`);
+    assert.ok(await js("document.body.scrollWidth <= innerWidth && [...document.querySelectorAll('header, #basket, aside')].every((e) => e.scrollWidth <= e.clientWidth + 1)"), `${code} fits`);
+    await shot(`lang-${code}`);
+  }
+  await js("disk.setLanguage('ar').then(applyLanguage).then(() => { render(view, false); ask(); })");
+  await shot('9-arabic');
+  await js("$('no').click(); disk.setLanguage('zh-TW').then(applyLanguage).then(() => { $('clear').click(); render(view, false); })");
 
   // One small real trip to the recycle bin.
   await js("collect(view.rows.find(r => r.name === 'app.asar'))");

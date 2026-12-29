@@ -26,6 +26,9 @@ pub fn open_disk(root: &Path) -> Option<File> {
     root.is_file().then(|| File::open(root).ok()).flatten()
 }
 
-pub fn open_pipe(_name: &Path) -> io::Result<File> { Err(io::ErrorKind::Unsupported.into()) }
+/// The app listens on a socket, because a scanner with other rights cannot share its output.
+pub fn open_pipe(name: &Path) -> io::Result<File> {
+    std::os::unix::net::UnixStream::connect(name).map(|s| File::from(std::os::fd::OwnedFd::from(s)))
+}
 
 pub fn has_table(_root: &Path) -> bool { false }

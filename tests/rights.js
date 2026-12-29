@@ -24,3 +24,10 @@ for (let i = 0; i < 2; i++) {
     time('folders', native.program, [...base, '--method', 'folders']);
   }
 }
+
+// The way the app does it on a Mac, with sudo in place of the password question.
+if (mac) {
+  const { execFile } = require('child_process');
+  const start = (args, answer) => execFile('sudo', [native.program, ...args], answer);
+  native.scanAsAdmin('/', { small: 65536, skip, start }).done.then((r) => console.log(`through the app: ${r.tree.files} files, ${r.denied} folders unreadable`));
+}

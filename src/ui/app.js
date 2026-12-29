@@ -1,9 +1,10 @@
-/* global disk, Sunburst, formatSize, formatPercent, titleOf */
+/* global disk, makeT, Sunburst, formatSize, formatPercent, titleOf */
 const $ = (id) => document.getElementById(id);
 const basket = new Map(); // id -> { id, name, path, size }
 let view = null;
 let rootPath = null;
 let mac = false;
+let t = null; // t('files', { n: 3 }) gives a text in the language of the user
 let separator = '/';
 let eraseArmed = false;
 let working = false;
@@ -25,6 +26,42 @@ function screen(name) {
 const inside = (p, dir) => p === dir || p.startsWith(dir.endsWith(separator) ? dir : dir + separator);
 const isTaken = (n) => !!n.path && [...basket.values()].some((b) => inside(n.path, b.path));
 
+// ---- Language ----
+
+function applyLanguage(l) {
+  t = makeT(l.texts, l.language);
+  document.documentElement.lang = l.language;
+  document.dir = l.rtl ? 'rtl' : 'ltr';
+  for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
+  $('language').replaceChildren(
+    el('option', { value: '', textContent: `${t('followSystem')} (${l.names[l.system]})` }),
+    ...Object.entries(l.names).map(([value, textContent]) => el('option', { value, textContent })));
+  $('language').value = l.chosen || '';
+}
+
+/** Asked on the first start. The window changes with every click, so the user sees the result. */
+async function askLanguage(l) {
+  let choice = l.language;
+  const buttons = Object.entries(l.names).map(([code, name]) => {
+    const b = el('button', { textContent: name, lang: code, ariaPressed: String(code === choice) });
+    b.onclick = async () => {
+      choice = code;
+      for (const other of buttons) other.ariaPressed = String(other === b);
+      const next = await disk.texts(code);
+      if (choice === code) applyLanguage(next);
+    };
+    return b;
+  });
+  $('languages').replaceChildren(...buttons);
+  $('firstLanguage').showModal();
+  buttons.find((b) => b.ariaPressed === 'true').focus();
+  await new Promise((resolve) => {
+    $('languageDone').onclick = () => $('firstLanguage').close();
+    $('firstLanguage').onclose = resolve;
+  });
+  applyLanguage(await disk.setLanguage(choice));
+}
+
 // ---- Drives ----
 
 async function showHome() {
@@ -36,7 +73,7 @@ async function showHome() {
   $('drives').replaceChildren(...list.map((d) => {
     const used = 1 - d.free / d.total;
     const b = el('button', { className: 'drive' },
-      el('div', {}, el('b', { textContent: d.name }), el('span', { className: 'dim', textContent: `剩 ${formatSize(d.free)}，共 ${formatSize(d.total)}` })),
+      el('div', {}, el('b', { textContent: d.name }), el('span', { className: 'dim', textContent: t('driveSpace', { free: formatSize(d.free), total: formatSize(d.total) }) })),
       el('progress', { max: 1, value: used, className: used > 0.9 ? 'full' : '' }));
     b.onclick = () => startScan(d.path);
     return b;
@@ -46,9 +83,9 @@ async function showHome() {
 // ---- Scanning ----
 
 function showProgress(p) {
-  $('busyTitle').textContent = `正在掃描 ${p.root}`;
+  $('busyTitle').textContent = t('scanning', { root: p.root });
   if (p.used) { $('busyBar').max = p.used; $('busyBar').value = p.bytes; } else $('busyBar').removeAttribute('value');
-  $('busyInfo').textContent = `${formatSize(p.bytes)} · ${p.files.toLocaleString()} 個檔案`;
+  $('busyInfo').textContent = `${formatSize(p.bytes)} · ${t('files', { n: p.files })}`;
   $('busyPath').textContent = p.current;
 }
 
@@ -58,13 +95,19 @@ const SPEED = 'scanSpeed'; // 'admin' or 'normal' once the user wants the choice
 function askSpeed() {
   const d = $('speed');
   $('speedKeep').checked = false;
-  d.returnValue = '';
+  $('speedText').textContent = t(mac ? 'speedTextMac' : 'speedText');
+  $('speedNote').textContent = t(mac ? 'speedNoteMac' : 'speedNote');
   d.showModal();
   return new Promise((resolve) => {
-    d.onclose = () => {
-      if (d.returnValue && $('speedKeep').checked) localStorage.setItem(SPEED, d.returnValue);
-      resolve(d.returnValue ? d.returnValue === 'admin' : null);
+    const answer = (choice) => {
+      if (choice && $('speedKeep').checked) localStorage.setItem(SPEED, choice);
+      d.onclose = null; // it comes late, and could end the next question
+      d.close();
+      resolve(choice && choice === 'admin');
     };
+    d.onclose = () => answer(null);
+    $('speedNormal').onclick = () => answer('normal');
+    $('speedAdmin').onclick = () => answer('admin');
   });
 }
 
@@ -83,15 +126,16 @@ async function startScan(path) {
     r = await disk.scan(path, admin);
   } catch (e) {
     await showHome();
-    tell('掃描失敗', messageOf(e));
+    tell(t('scanFailed'), messageOf(e));
     return;
   }
   if (!r) { showHome(); return; }
   rootPath = path;
   $('denied').hidden = !r.denied && !r.refused;
-  $('denied').textContent = (r.refused ? '沒有取得系統管理員權限，所以用一般方式掃描。' : '') + (!r.denied ? '' : `有 ${r.denied.toLocaleString()} 個資料夾沒有權限看，大小沒算進去。` + (mac
-    ? '想看的話：系統設定 → 隱私權與安全性 → 完全取用磁碟，打開 SheepDisk。'
-    : '想看的話：掃描整個硬碟，並選「用系統管理員權限掃描」。'));
+  $('denied').textContent = [
+    ...(r.refused ? [t('refused')] : []),
+    ...(r.denied ? [t('denied', { n: r.denied }), t(mac ? 'deniedMac' : 'deniedWindows')] : []),
+  ].join(' ');
   screen('result');
   render(r.view, false);
 }
@@ -131,31 +175,28 @@ function render(v, animate) {
   $('tip').hidden = true;
   chart.show(v, animate);
   $('viewName').textContent = v.name;
-  $('viewInfo').textContent = `${formatSize(v.size)} · ${v.files.toLocaleString()} 個檔案`;
+  $('viewInfo').textContent = `${formatSize(v.size)} · ${t('files', { n: v.files })}`;
   $('collectView').hidden = v.trail.length === 1;
-  $('free').textContent = v.free === null ? '' : `剩 ${formatSize(v.free)}`;
-  $('crumbs').replaceChildren(...v.trail.flatMap((t, i) => {
-    const b = el('button', { textContent: t.name, title: t.name });
-    b.onclick = () => open(t.id);
-    return i ? ['›', b] : [b];
+  $('free').textContent = v.free === null ? '' : t('free', { free: formatSize(v.free) });
+  $('crumbs').replaceChildren(...v.trail.flatMap((step, i) => {
+    const b = el('button', { textContent: step.name, title: step.name });
+    b.onclick = () => open(step.id);
+    return i ? [document.dir === 'rtl' ? '‹' : '›', b] : [b];
   }));
   $('rows').replaceChildren(...v.rows.map(row));
-  if (v.moreRows) $('rows').append(el('li', { className: 'dim', textContent: `還有 ${v.moreRows.toLocaleString()} 項比較小的` }));
+  if (v.moreRows) $('rows').append(el('li', { className: 'dim', textContent: t('moreRows', { n: v.moreRows }) }));
   $('rows').scrollTop = 0;
   renderBasket();
 }
 
-const HINTS = {
-  small: '小於 64 KB 的檔案，合在一起算',
-  unseen: '硬碟說有用掉，但掃描看不到。通常是系統還原點、快照，或沒有權限的資料夾。',
-};
+const HINTS = { small: 'smallHint', unseen: 'unseenHint' };
 
 function row(n, i) {
   const dot = el('i');
   dot.style.background = Sunburst.css(Sunburst.childColor(n, i));
-  const add = el('button', { textContent: '+', title: '放進待刪籃', className: n.path ? '' : 'none' });
+  const add = el('button', { textContent: '+', title: t('collect'), className: n.path ? '' : 'none' });
   add.onclick = (e) => { e.stopPropagation(); collect(n); };
-  const li = el('li', { className: n.kind, tabIndex: 0, title: n.path || HINTS[n.kind], draggable: !!n.path },
+  const li = el('li', { className: n.kind, tabIndex: 0, title: n.path || (HINTS[n.kind] ? t(HINTS[n.kind]) : ''), draggable: !!n.path },
     dot, el('span', { className: 'name cut', textContent: titleOf(n) }), el('span', { className: 'size', textContent: formatSize(n.size) }), add);
   li.dataset.id = n.id;
   li.node = n;
@@ -187,9 +228,9 @@ function showMenu(n, e) {
   const item = (text, fn) => el('button', { textContent: text, onclick: () => { $('menu').hidden = true; fn(); } });
   const m = $('menu');
   m.replaceChildren(
-    ...(n.kind === 'dir' ? [item('打開', () => open(n.id))] : []),
-    item(mac ? '在 Finder 顯示' : '在檔案總管顯示', () => disk.reveal(n.id)),
-    item('放進待刪籃', () => collect(n)));
+    ...(n.kind === 'dir' ? [item(t('open'), () => open(n.id))] : []),
+    item(t(mac ? 'showInFinder' : 'showInExplorer'), () => disk.reveal(n.id)),
+    item(t('collect'), () => collect(n)));
   m.hidden = false;
   m.style.left = `${Math.min(e.clientX, innerWidth - m.offsetWidth - 4)}px`;
   m.style.top = `${Math.min(e.clientY, innerHeight - m.offsetHeight - 4)}px`;
@@ -207,7 +248,7 @@ function dragStart(n, e) {
 async function collect(n) {
   if (!n.path || isTaken(n)) return;
   const reason = await disk.mayDelete(n.id);
-  if (reason) { tell('這個不能刪', `${n.path}\n\n${reason}`); return; }
+  if (reason) { tell(t('cannotDelete'), `${n.path}\n\n${reason}`); return; }
   for (const b of [...basket.values()]) if (inside(b.path, n.path)) basket.delete(b.id); // n covers these
   basket.set(n.id, n);
   renderBasket();
@@ -217,11 +258,11 @@ const basketSize = () => [...basket.values()].reduce((s, n) => s + n.size, 0);
 
 function renderBasket() {
   $('chips').replaceChildren(...[...basket.values()].map((n) => {
-    const b = el('button', { textContent: `× ${n.name}`, title: `${n.path}（點一下拿出來）` });
+    const b = el('button', { textContent: `× ${n.name}`, title: t('takeOut', { path: n.path }) });
     b.onclick = () => { basket.delete(n.id); renderBasket(); };
     return b;
   }));
-  $('basketText').textContent = basket.size ? `待刪籃：${basket.size} 項，${formatSize(basketSize())}` : '待刪籃是空的。把不要的東西拖進來，或按 +。';
+  $('basketText').textContent = basket.size ? t('basket', { n: basket.size, size: formatSize(basketSize()) }) : t('basketEmpty');
   $('ask').disabled = $('clear').disabled = !basket.size;
   for (const li of $('rows').children) if (li.node) li.classList.toggle('taken', isTaken(li.node));
   $('collectView').disabled = isTaken(view);
@@ -239,7 +280,7 @@ function fillDialog(title, list, note, buttons) {
 }
 
 function tell(title, text) {
-  $('no').textContent = '知道了';
+  $('no').textContent = t('ok');
   fillDialog(title, text, '', ['no']);
 }
 
@@ -247,36 +288,34 @@ function disarm() {
   clearTimeout(armTimer);
   eraseArmed = false;
   $('erase').disabled = false;
-  $('erase').textContent = '永久刪除';
+  $('erase').textContent = t('erase');
 }
 
 function ask() {
   disarm();
-  $('no').textContent = '取消';
-  const bin = mac ? '垃圾桶' : '資源回收筒';
-  $('recycle').textContent = `移到${bin}`;
-  fillDialog(`要刪除這 ${basket.size} 項嗎？共 ${formatSize(basketSize())}`,
+  $('no').textContent = t('cancel');
+  fillDialog(t('confirmTitle', { n: basket.size, size: formatSize(basketSize()) }),
     [...basket.values()].map((n) => `${formatSize(n.size)}　${n.path}`).join('\n'),
-    `移到${bin}：可以救回來，但要清空${bin}才會多出空間。\n永久刪除：馬上多出空間，但救不回來。`, ['no', 'erase', 'recycle']);
+    t('confirmNote'), ['no', 'erase', 'recycle']);
   $('no').focus();
 }
 
 async function run(permanent) {
   working = true;
-  fillDialog('正在刪除…', '', '請等一下，不要關掉視窗。', []);
+  fillDialog(t('deleting'), '', t('deletingNote'), []);
   let r;
   try {
     r = await disk.remove([...basket.keys()], permanent, view.id);
   } catch (e) {
-    tell('刪除時出錯了', `${messageOf(e)}\n請重新掃描，看看實際狀況。`);
+    tell(t('deleteError'), `${messageOf(e)}\n${t('deleteErrorNote')}`);
     return;
   } finally {
     working = false;
   }
-  if (!r) { tell('還不能刪除', '另一個刪除還沒做完，請等一下再試。'); return; }
+  if (!r) { tell(t('notYet'), t('notYetNote')); return; }
   basket.clear();
   render(r.view, false);
-  if (r.problemCount) tell(`有 ${r.problemCount.toLocaleString()} 個東西沒刪掉`, r.problems.join('\n'));
+  if (r.problemCount) tell(t('problems', { n: r.problemCount }), r.problems.join('\n'));
   else $('dialog').close();
 }
 
@@ -284,8 +323,7 @@ async function run(permanent) {
 
 $('choose').onclick = async () => { const p = await disk.chooseFolder(); if (p) startScan(p); };
 $('forgetSpeed').onclick = () => { localStorage.removeItem(SPEED); $('forgetSpeed').hidden = true; };
-$('speedNormal').onclick = () => $('speed').close('normal');
-$('speedAdmin').onclick = () => $('speed').close('admin');
+$('language').onchange = async () => { applyLanguage(await disk.setLanguage($('language').value || null)); showHome(); };
 $('trash').onclick = () => disk.openTrash();
 $('cancelScan').onclick = () => disk.cancelScan();
 $('goHome').onclick = showHome;
@@ -299,7 +337,7 @@ $('recycle').onclick = () => run(false);
 $('erase').onclick = () => {
   if (eraseArmed) { run(true); return; }
   eraseArmed = true;
-  $('erase').textContent = '救不回來喔，確定永久刪除？';
+  $('erase').textContent = t('eraseAgain');
   // A double click must not count as the confirmation.
   $('erase').disabled = true;
   armTimer = setTimeout(() => { $('erase').disabled = false; }, 1000);
@@ -315,15 +353,17 @@ drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (dr
 document.addEventListener('dragend', () => { dragged = null; drop.classList.remove('over'); });
 document.addEventListener('mousedown', (e) => { if (!$('menu').contains(e.target)) $('menu').hidden = true; });
 document.addEventListener('keydown', (e) => {
-  if ($('dialog').open || $('speed').open || $('result').hidden) return;
+  if (document.querySelector('dialog[open]') || $('result').hidden) return;
   if (e.key === 'Escape' && !$('menu').hidden) $('menu').hidden = true;
   else if (e.key === 'Escape' || e.key === 'Backspace') goUp();
 });
 
 disk.onProgress(showProgress);
-disk.platform().then((p) => {
+disk.platform().then(async (p) => {
   mac = p === 'darwin';
   separator = p === 'win32' ? '\\' : '/';
-  if (mac) $('trash').textContent = '打開垃圾桶';
+  const l = await disk.texts();
+  applyLanguage(l);
+  if (!l.asked) await askLanguage(l);
   showHome();
 });

@@ -1,22 +1,34 @@
+/* global t */
 /* exported Sunburst, formatSize, formatPercent, titleOf */
 const TAU = Math.PI * 2;
 
-function formatSize(b) {
+/** Writes a number the way the language does: 1.5 or 1,5. */
+function decimal(n, min, max = min) {
+  return n.toLocaleString(`${document.documentElement.lang}-u-nu-latn`, { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: false });
+}
+
+function sizeParts(b) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let u = 0;
   while (b >= 1000 && u < units.length - 1) { b /= 1024; u++; }
-  return `${b.toFixed(u === 0 || b >= 100 ? 0 : b >= 10 ? 1 : 2)} ${units[u]}`;
+  return [decimal(b, u === 0 || b >= 100 ? 0 : b >= 10 ? 1 : 2), units[u]];
+}
+
+/** Within text from right to left, a size still reads "4 MB". */
+function formatSize(b) {
+  const s = sizeParts(b).join(' ');
+  return document.dir === 'rtl' ? `\u2066${s}\u2069` : s;
 }
 
 function formatPercent(part, whole) {
   const p = whole ? (100 * part) / whole : 0;
-  return p > 0 && p < 0.1 ? '<0.1%' : `${+p.toFixed(1)}%`;
+  return p > 0 && p < 0.1 ? `<${decimal(0.1, 1)}%` : `${decimal(p, 0, 1)}%`;
 }
 
 function titleOf(n) {
-  if (n.kind === 'small') return `${n.files.toLocaleString()} 個小檔案`;
-  if (n.kind === 'unseen') return '看不到的空間';
-  if (n.kind === 'rest') return `其他 ${n.count.toLocaleString()} 項`;
+  if (n.kind === 'small') return t('small', { n: n.files });
+  if (n.kind === 'unseen') return t('unseen');
+  if (n.kind === 'rest') return t('rest', { n: n.count });
   return n.name;
 }
 
@@ -188,7 +200,7 @@ class Sunburst {
     const y = this.h / 2;
     const r = this.radius * Sunburst.HOLE;
     const canUp = this.view.trail.length > 1;
-    const [num, unit] = formatSize(this.view.size).split(' ');
+    const [num, unit] = sizeParts(this.view.size);
     const font = getComputedStyle(document.body).fontFamily;
     ctx.beginPath();
     ctx.arc(x, y, Math.max(1, r - 3), 0, TAU);
@@ -204,7 +216,7 @@ class Sunburst {
     ctx.fillText(unit, x, y + r * 0.2);
     if (canUp) {
       ctx.font = `${Math.max(11, r * 0.14)}px ${font}`;
-      ctx.fillText('↑ 上一層', x, y + r * 0.58);
+      ctx.fillText(t('up'), x, y + r * 0.58);
     }
   }
 

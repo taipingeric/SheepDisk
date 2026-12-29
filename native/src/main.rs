@@ -269,8 +269,8 @@ fn options() -> Option<Options> {
             "--small" => o.small = number(value)?,
             "--threads" => o.threads = number(value)?.clamp(1, 64) as usize,
             "--method" => o.method = match value.to_str()? { "auto" => Method::Auto, "table" => Method::Table, "folders" => Method::Folders, _ => return None },
-            // Started as administrator it must not write anywhere else.
-            "--pipe" => o.pipe = Some(value.to_str().filter(|v| v.starts_with(r"\\.\pipe\sheepdisk-"))?.into()),
+            // Started as administrator it must not write anywhere else. On a Mac it can only connect to a socket, never open a file.
+            "--pipe" => o.pipe = Some(value.to_str().filter(|v| cfg!(unix) || v.starts_with(r"\\.\pipe\sheepdisk-"))?.into()),
             "--skip" => o.skip.push(value.into()),
             "--device" => o.devices.push(number(value)?),
             _ => return None,
