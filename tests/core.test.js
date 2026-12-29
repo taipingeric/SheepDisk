@@ -254,12 +254,18 @@ test('system data is sorted into groups, and nothing counts twice', () => {
   assert.deepEqual(sizes, { sysHidden: 600000, sysOther: 90000, sysUnseen: 700, sysAppData: 300, sysStartup: 200, sysSwap: 100, sysBackups: 20, sysLogs: 3, sysCaches: 1 });
 });
 
-test('Mac snapshots: finds one, deletes one', { skip: process.platform !== 'darwin' }, async () => {
+test('Mac snapshots: finds one, deletes one', { skip: process.platform !== 'darwin' }, async (t) => {
   const mac = require('../src/mac-storage');
   assert.equal(mac.describe('com.apple.os.update-ABC').stamp, null, 'never deletes the ones of macOS itself');
   const helpers = await mac.helperVolumes();
   assert.ok(helpers.startup > 0, JSON.stringify(helpers));
-  console.log(require('child_process').execFileSync('tmutil', ['localsnapshot', '/']).toString());
+  const { spawnSync } = require('child_process');
+  const tries = [['tmutil', 'localsnapshot'], ['sudo', '-n', 'tmutil', 'localsnapshot'], ['sudo', '-n', 'tmutil', 'snapshot']].map(([cmd, ...args]) => {
+    const r = spawnSync(cmd, args, { encoding: 'utf8' });
+    return `${cmd} ${args.join(' ')}: ${r.status} ${r.stdout}${r.stderr}`;
+  });
+  t.diagnostic(tries.join('\n'));
+  t.diagnostic(spawnSync('diskutil', ['apfs', 'listSnapshots', '/System/Volumes/Data'], { encoding: 'utf8' }).stdout);
   const own = (await mac.listSnapshots()).filter((s) => s.stamp);
   assert.ok(own.length, 'the new snapshot is listed');
   assert.ok(Math.abs(own.at(-1).date - Date.now()) < 600000, 'the date is right');

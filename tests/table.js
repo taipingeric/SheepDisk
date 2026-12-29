@@ -59,7 +59,8 @@ async function main() {
     assert.equal(table.method, 'table');
     assert.equal(folders.method, 'folders');
     // Windows keeps its own folder in the root, which only the file table can see into.
-    const own = (t) => flat(t).filter((l) => !l.includes('System Volume Information') && !l.startsWith(`/${root} `));
+    // Which of several names of one file gets the size is a matter of order. The total of their folder must agree.
+    const own = (t) => flat(t).filter((l) => !/\/links\/.* file /.test(l) && !l.includes('System Volume Information') && !l.startsWith(`/${root} `));
     const [inTable, inFolders] = [own(table.tree), own(folders.tree)];
     const only = (x, y) => { const other = new Set(y); return x.filter((l) => !other.has(l)); };
     console.log('only in the table', only(inTable, inFolders).slice(0, 40), 'only in the folders', only(inFolders, inTable).slice(0, 40));
