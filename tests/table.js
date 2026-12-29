@@ -32,7 +32,8 @@ function fill() {
   fs.writeFileSync(path.join(root, 'streams.bin:extra'), Buffer.alloc(500000, 1));
   for (const [dir, ...how] of [['ntfs', '/c'], ['lzx', '/c', '/exe:lzx'], ['xpress', '/c', '/exe:xpress4k']]) {
     for (const size of [3000, 400000, 3000000]) make(path.join(root, dir, `${size}.bin`), size);
-    run('compact', ...how, `/s:${path.join(root, dir)}`, '*.bin');
+    // It also reports a failure when one of the files is too small to become smaller.
+    try { run('compact', ...how, `/s:${path.join(root, dir)}`, '*.bin'); } catch (e) { console.log(`compact ${dir}: ${e.stdout}`); }
   }
   const sparse = path.join(root, 'sparse.bin');
   make(sparse, 1000);
